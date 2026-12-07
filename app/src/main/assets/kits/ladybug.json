@@ -1,0 +1,42 @@
+{
+  "id": "ladybug", "name": {"en": "Ladybug", "es": "Mariquita"}, "family": "insects", "parts": 10, "height": 60,
+  "shapes": {
+    "belly":   {"type": "extrude", "t": 4, "points": [[-26,-34],[-10,-42],[10,-42],[26,-34],[32,-10],[30,18],[20,36],[0,42],[-20,36],[-30,18],[-32,-10]]},
+    "leg":     {"type": "extrude", "t": 3, "points": [[-44,-3],[44,-3],[44,3],[-44,3]]},
+    "body":    {"type": "dome", "rx": 28, "ry": 14, "rz": 36},
+    "head":    {"type": "dome", "rx": 15, "ry": 11, "rz": 12},
+    "case":    {"type": "dome", "rx": 31, "ry": 20, "rz": 38, "side": -1},
+    "caseR":   {"type": "dome", "rx": 31, "ry": 20, "rz": 38, "side": 1},
+    "antenna": {"type": "cyl", "r": 1.4, "h": 22, "seg": 8}
+  },
+  "pieces": [
+    {"id": "belly", "name": {"en": "belly plate", "es": "placa del vientre"}, "shape": "belly", "material": "gunmetal", "finish": "brushed"},
+    {"id": "legs1", "name": {"en": "leg bar", "es": "barra de patas"}, "shape": "leg", "material": "steel", "finish": "brushed"},
+    {"id": "legs2", "name": {"en": "leg bar", "es": "barra de patas"}, "shape": "leg", "material": "steel", "finish": "brushed"},
+    {"id": "legs3", "name": {"en": "leg bar", "es": "barra de patas"}, "shape": "leg", "material": "steel", "finish": "brushed"},
+    {"id": "body",  "name": {"en": "body", "es": "cuerpo"}, "shape": "body", "material": "gunmetal", "finish": "polished"},
+    {"id": "head",  "name": {"en": "head", "es": "cabeza"}, "shape": "head", "material": "gunmetal", "finish": "polished"},
+    {"id": "caseL", "name": {"en": "left wing case", "es": "élitro izquierdo"}, "shape": "case", "material": "copper", "finish": "polished"},
+    {"id": "caseR", "name": {"en": "right wing case", "es": "élitro derecho"}, "shape": "caseR", "material": "copper", "finish": "polished"},
+    {"id": "antL",  "name": {"en": "antenna", "es": "antena"}, "shape": "antenna", "material": "brass", "finish": "polished"},
+    {"id": "antR",  "name": {"en": "antenna", "es": "antena"}, "shape": "antenna", "material": "brass", "finish": "polished"}
+  ],
+  "steps": [
+    {"place": [{"part": "belly", "pos": [0,5,0], "rot": [90,0,0]},
+               {"part": "legs1", "pos": [0,1.5,-16], "rot": [90,0,0]}, {"part": "legs2", "pos": [0,1.5,2], "rot": [90,0,0]}, {"part": "legs3", "pos": [0,1.5,20], "rot": [90,0,0]}],
+     "fix": [{"screw": [0,7,-16]}, {"screw": [0,7,20]}], "view": [30, 40]},
+    {"place": [{"part": "body", "pos": [0,7,0]}],
+     "fix": [{"screw": [0,7,-39]}], "view": [-140, 30]},
+    {"place": [{"part": "head", "pos": [0,7,38]}],
+     "fix": [{"screw": [0,18,38]}], "view": [35, 25]},
+    {"place": [{"part": "caseL", "pos": [0,7,-2]}, {"part": "caseR", "pos": [0,7,-2]}],
+     "fix": [{"screw": [0,23.5,-24]}], "view": [-30, 45]},
+    {"place": [{"part": "antL", "pos": [-5,15,46], "rot": [90,-20,0]}, {"part": "antR", "pos": [5,15,46], "rot": [90,20,0]}],
+     "fix": [{"tab": "antL", "hinge": [-5,15,46], "axis": [1,0,0], "angle": -40}, {"tab": "antR", "hinge": [5,15,46], "axis": [1,0,0], "angle": -40}],
+     "view": [40, 20]}
+  ],
+  "motion": [
+    {"type": "swing", "parts": ["caseL"], "pivot": [-2,27,0], "axis": [0,0,1], "angle": -55, "period": 3.5},
+    {"type": "swing", "parts": ["caseR"], "pivot": [2,27,0], "axis": [0,0,1], "angle": 55, "period": 3.5}
+  ]
+}

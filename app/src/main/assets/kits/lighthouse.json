@@ -1,0 +1,49 @@
+{
+  "id": "lighthouse", "name": {"en": "Lighthouse", "es": "Faro"}, "family": "structures", "parts": 12, "height": 190,
+  "shapes": {
+    "rock":    {"type": "cyl", "r": 46, "r2": 40, "h": 12, "seg": 10},
+    "lower":   {"type": "cyl", "r": 27, "r2": 22, "h": 56, "seg": 24},
+    "band":    {"type": "cyl", "r": 24, "h": 4, "seg": 24},
+    "upper":   {"type": "cyl", "r": 22, "r2": 17, "h": 50, "seg": 24},
+    "deck":    {"type": "cyl", "r": 25, "h": 4, "seg": 24},
+    "rail":    {"type": "cyl", "r": 25, "h": 8, "seg": 24, "inner": 23.5},
+    "lantern": {"type": "cyl", "r": 13, "h": 22, "seg": 12, "inner": 12},
+    "lamp":    {"type": "box", "w": 18, "h": 7, "d": 7},
+    "roof":    {"type": "cyl", "r": 16, "r2": 0, "h": 15, "seg": 12},
+    "finial":  {"type": "ball", "r": 3},
+    "door":    {"type": "extrude", "t": 1.5, "points": [[-6,0],[6,0],[6,13],[4,17],[0,19],[-4,17],[-6,13]]},
+    "window":  {"type": "extrude", "t": 1.5, "points": [[-4,0],[4,0],[4,9],[0,12],[-4,9]]}
+  },
+  "pieces": [
+    {"id": "rock",    "name": {"en": "rock base", "es": "base de roca"}, "shape": "rock", "material": "gunmetal", "finish": "matte"},
+    {"id": "lower",   "name": {"en": "lower tower", "es": "torre inferior"}, "shape": "lower", "material": "steel", "finish": "polished"},
+    {"id": "band",    "name": {"en": "band", "es": "anillo"}, "shape": "band", "material": "brass", "finish": "polished"},
+    {"id": "upper",   "name": {"en": "upper tower", "es": "torre superior"}, "shape": "upper", "material": "steel", "finish": "polished"},
+    {"id": "deck",    "name": {"en": "gallery deck", "es": "balcón"}, "shape": "deck", "material": "brass", "finish": "brushed"},
+    {"id": "rail",    "name": {"en": "railing", "es": "barandilla"}, "shape": "rail", "material": "brass", "finish": "polished"},
+    {"id": "lantern", "name": {"en": "lantern room", "es": "linterna"}, "shape": "lantern", "material": "glass", "finish": "polished"},
+    {"id": "lamp",    "name": {"en": "lamp", "es": "lámpara"}, "shape": "lamp", "material": "brass", "finish": "polished"},
+    {"id": "roof",    "name": {"en": "roof", "es": "cúpula"}, "shape": "roof", "material": "copper", "finish": "polished"},
+    {"id": "finial",  "name": {"en": "finial", "es": "remate"}, "shape": "finial", "material": "brass", "finish": "polished"},
+    {"id": "door",    "name": {"en": "door", "es": "puerta"}, "shape": "door", "material": "copper", "finish": "brushed"},
+    {"id": "window",  "name": {"en": "window", "es": "ventana"}, "shape": "window", "material": "copper", "finish": "brushed"}
+  ],
+  "steps": [
+    {"place": [{"part": "rock", "pos": [0,0,0]}, {"part": "lower", "pos": [0,12,0]}],
+     "fix": [{"screw": [-26,12,22]}, {"screw": [26,12,22]}], "view": [25, 35]},
+    {"place": [{"part": "band", "pos": [0,68,0]}, {"part": "upper", "pos": [0,72,0]}],
+     "fix": [{"screw": [0,70,24.5], "dir": [0,0,1]}], "view": [25, 20]},
+    {"place": [{"part": "deck", "pos": [0,122,0]}, {"part": "rail", "pos": [0,126,0]}],
+     "fix": [{"screw": [-18,126,14]}, {"screw": [18,126,14]}], "view": [30, 40]},
+    {"place": [{"part": "lantern", "pos": [0,126,0]}, {"part": "lamp", "pos": [0,133,0]}],
+     "fix": [{"screw": [0,148,12.5]}], "view": [30, 30]},
+    {"place": [{"part": "roof", "pos": [0,148,0]}, {"part": "finial", "pos": [0,165,0]}],
+     "fix": [{"screw": [0,150,14.2], "dir": [0,0,1]}], "view": [25, 15]},
+    {"place": [{"part": "door", "pos": [-6,12,33.5], "rot": [0,-90,0]}, {"part": "window", "pos": [0,92,20.8]}],
+     "fix": [{"tab": "door", "hinge": [-6,12,27.5], "axis": [0,1,0], "angle": 90}, {"screw": [0,98,21.6], "dir": [0,0,1]}],
+     "view": [15, 10]}
+  ],
+  "motion": [
+    {"type": "spin", "parts": ["lamp"], "pivot": [0,0,0], "axis": [0,1,0], "speed": 72}
+  ]
+}

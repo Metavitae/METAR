@@ -1,0 +1,48 @@
+package com.metavitae.metar
+
+/** every sentence the player reads, English and Spanish (chosen on first open) */
+object Words {
+    var lang = "en"
+    private fun t(en: String, es: String) = if (lang == "es") es else en
+
+    val tagline get() = t("Metal models in AR", "Modelos de metal en RA")
+    val kits get() = t("Kits", "Kits")
+    fun parts(n: Int) = t("$n parts", "$n piezas")
+    val start get() = t("Start", "Empezar")
+    val resume get() = t("Continue", "Continuar")
+    val again get() = t("Start over", "Empezar de nuevo")
+    val built get() = t("Built", "Construido")
+    fun stepOf(i: Int, n: Int) = t("Step $i of $n", "Paso $i de $n")
+    val language get() = t("Español", "English")
+
+    val photo get() = t("Point at a spot on your table with some pattern (a placemat, a book, wood grain) and take a photo. Your model will stand there.",
+        "Apunta a un lugar de tu mesa con algo de dibujo (un mantel, un libro, la veta de la madera) y toma una foto. Tu modelo estará ahí.")
+    val takePhoto get() = t("Take photo", "Tomar foto")
+    val seeking get() = t("Hold steady. Finding your spot…", "Quieto un momento. Buscando tu lugar…")
+    val tooPlain get() = t("That spot is too plain to hold on to. Try one with more pattern.", "Ese lugar es demasiado liso para fijarse. Prueba uno con más dibujo.")
+    val tryAgain get() = t("Try again", "Otra vez")
+    val notFound get() = t("Can't find your spot yet. Move the phone slowly over it, or stand the model straight on the table.",
+        "Aún no encuentro tu lugar. Mueve el teléfono despacio sobre él, o pon el modelo directamente en la mesa.")
+    val photoAgain get() = t("New photo", "Otra foto")
+    val useTable get() = t("Use the table", "Usar la mesa")
+    val plane get() = t("Move the phone slowly over the table, then tap where the model should stand.",
+        "Mueve el teléfono despacio sobre la mesa y toca donde quieres el modelo.")
+    val size get() = t("Pinch to set the size.", "Pellizca para elegir el tamaño.")
+    val startBuilding get() = t("Start building", "Empezar a construir")
+    val lost get() = t("Lost the table for a moment. Point back at your spot.", "Perdí la mesa un momento. Vuelve a apuntar a tu lugar.")
+    val freeze get() = t("Freeze", "Congelar")
+    val live get() = t("Live", "En vivo")
+    val finished get() = t("Finished.", "Terminado.")
+    val switchOn get() = t("On", "Encendido")
+    val switchOff get() = t("Off", "Apagado")
+    val place get() = t("Place", "Coloca")
+    fun screws(n: Int) = t(if (n == 1) "Tighten the screw: press and hold" else "Tighten $n screws: press and hold each",
+        if (n == 1) "Aprieta el tornillo: mantén pulsado" else "Aprieta $n tornillos: mantén pulsado cada uno")
+    fun tabs(n: Int) = t(if (n == 1) "Fold the tab: press and hold" else "Fold $n tabs: press and hold each",
+        if (n == 1) "Dobla la pestaña: mantén pulsado" else "Dobla $n pestañas: mantén pulsado cada una")
+    val noAr get() = t("METAR needs Google Play Services for AR on this phone.", "METAR necesita los Servicios de Google Play para RA en este teléfono.")
+    val needCamera get() = t("METAR needs the camera to show your table.", "METAR necesita la cámara para mostrar tu mesa.")
+    val family: Map<String, Pair<String, String>> = mapOf("real" to ("Machines" to "Máquinas"), "insects" to ("Insects" to "Insectos"),
+        "structures" to ("Structures" to "Estructuras"), "animals" to ("Animals" to "Animales"), "historical" to ("Historical" to "Históricos"))
+    fun familyOf(k: String) = family[k]?.let { t(it.first, it.second) } ?: k
+}

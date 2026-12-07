@@ -1,0 +1,830 @@
+package com.metavitae.metar
+
+import android.graphics.Bitmap
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import android.os.SystemClock
+import com.google.ar.core.Anchor
+import com.google.ar.core.AugmentedImage
+import com.google.ar.core.AugmentedImageDatabase
+import com.google.ar.core.Config
+import com.google.ar.core.Coordinates2d
+import com.google.ar.core.Frame
+import com.google.ar.core.LightEstimate
+import com.google.ar.core.Plane
+import com.google.ar.core.Session
+import com.google.ar.core.TrackingState
+import com.google.ar.core.exceptions.ImageInsufficientQualityException
+import com.google.ar.core.exceptions.NotYetAvailableException
+import com.metavitae.metar.engine.Blueprint
+import com.metavitae.metar.engine.Fix
+import com.metavitae.metar.engine.KitRun
+import com.metavitae.metar.engine.Mat4
+import com.metavitae.metar.engine.Placement
+import com.metavitae.metar.engine.Shapes
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.util.concurrent.ConcurrentLinkedQueue
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * The real table, the model and the hands.
+ * 1. PHOTO: the player photographs a patterned spot; it becomes a Google AR "augmented image" added at run time.
+ * 2. SEEK: Google AR looks for that picture; when found, ONE anchor holds the whole kit (fallback: tap a table plane).
+ * 3. SIZE: pinch sets the model's size. 4. BUILD: step by step. 5. DONE: the on/off switch runs its motion.
+ * The camera picture is copied each frame into a still picture, so Freeze simply stops copying (and holds the view),
+ * and a lost table keeps the model where it was on screen while the live picture helps the player find the spot.
+ * Camera code pattern from AR Build's Stage (copied, not shared).
+ */
+class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceView.Renderer {
+    companion object {
+        const val DOWN = 0; const val MOVE = 1; const val UP = 2; const val CANCEL = 3
+        const val SIZE_MIN = 0.4f; const val SIZE_MAX = 3f; const val ZOOM_MAX = 4f
+        const val HOLD_S = 0.9f           // press and hold this long to tighten a screw / fold a tab
+        const val SEEK_PATIENCE_MS = 15_000L
+
+        const val MESH_VS = """
+            attribute vec3 p; attribute vec3 n;
+            uniform mat4 uMVP; uniform mat4 uM;
+            varying vec3 vN; varying vec3 vW;
+            void main(){ vN = mat3(uM) * n; vW = (uM * vec4(p, 1.0)).xyz; gl_Position = uMVP * vec4(p, 1.0); }
+        """
+        // metal: a soft studio around the model (warm overhead light, dark floor, one window), tinted by the metal itself
+        const val MESH_FS = """
+            precision mediump float;
+            varying vec3 vN; varying vec3 vW;
+            uniform vec3 uCol; uniform float uA; uniform vec3 uEye; uniform float uGloss; uniform float uLight;
+            void main(){
+                vec3 N = normalize(vN);
+                vec3 V = normalize(uEye - vW);
+                if (dot(N, V) < 0.0) N = -N;
+                vec3 L = normalize(vec3(0.3, 1.0, 0.4));
+                float dif = max(dot(N, L), 0.0);
+                vec3 R = reflect(-V, N);
+                vec3 env = mix(vec3(0.14, 0.13, 0.12), vec3(0.96, 0.93, 0.87), smoothstep(-0.25, 0.75, R.y));
+                env += vec3(0.55) * pow(max(dot(R, normalize(vec3(-0.5, 0.55, 0.65))), 0.0), 20.0);
+                float g = clamp(uGloss / 72.0, 0.0, 1.0);
+                float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+                vec3 c = uCol * (0.20 + 0.55 * dif) * (1.0 - 0.45 * g) + uCol * env * (0.35 + 0.6 * g);
+                float spec = pow(max(dot(N, normalize(L + V)), 0.0), max(uGloss, 4.0));
+                c += mix(uCol, vec3(1.0), 0.45) * spec * (0.2 + 0.7 * g);
+                c += fres * 0.12 * env;
+                gl_FragColor = vec4(c * uLight, uA);
+            }
+        """
+        const val SHADOW_VS = "attribute vec2 p; uniform mat4 uMVP; varying vec2 v; void main(){ v = p; gl_Position = uMVP * vec4(p.x, 0.0, p.y, 1.0); }"
+        const val SHADOW_FS = "precision mediump float; varying vec2 v; uniform float uA; void main(){ float d = length(v); gl_FragColor = vec4(0.0, 0.0, 0.0, uA * (1.0 - smoothstep(0.35, 1.0, d))); }"
+        const val CAM_VS = "attribute vec2 p; attribute vec2 t; varying vec2 v; void main(){ v = t; gl_Position = vec4(p, 0.0, 1.0); }"
+        const val CAM_FS = "#extension GL_OES_EGL_image_external : require\nprecision mediump float; varying vec2 v; uniform samplerExternalOES s; void main(){ gl_FragColor = vec4(texture2D(s, v).rgb, 1.0); }"
+        const val STILL_FS = "precision mediump float; varying vec2 v; uniform sampler2D s; uniform float uDim; void main(){ gl_FragColor = vec4(texture2D(s, v).rgb * uDim, 1.0); }"
+    }
+
+    private enum class Phase { PHOTO, SEEK, PLANE, SIZE, BUILD, DONE }
+    private var phase = Phase.PHOTO
+    private val run = KitRun(bp).also { r -> a.savedRun()?.let { r.load(it) } }
+
+    private val touches = ConcurrentLinkedQueue<FloatArray>()
+    private val cmds = ConcurrentLinkedQueue<() -> Unit>()
+    fun touch(kind: Int, x: Float, y: Float) { touches.add(floatArrayOf(kind.toFloat(), x, y)) }
+    private fun post(c: () -> Unit) { cmds.add(c) }
+
+    // ---------------------------------------------------------------- AR session
+    private var session: Session? = null
+    private var config: Config? = null
+    @Volatile private var geoSet = false
+    fun resumeAr(): Boolean {
+        if (session == null) {
+            try {
+                session = Session(a).also { s ->
+                    config = Config(s).apply {
+                        focusMode = Config.FocusMode.AUTO
+                        planeFindingMode = Config.PlaneFindingMode.HORIZONTAL
+                        updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
+                        lightEstimationMode = Config.LightEstimationMode.AMBIENT_INTENSITY
+                    }
+                    s.configure(config)
+                }
+            } catch (e: Exception) { a.diary("Google AR failed to start: ${e.javaClass.simpleName} ${e.message}"); return false }
+            geoSet = false
+            enter(Phase.PHOTO)
+        }
+        return try { session?.resume(); true } catch (e: Exception) { a.diary("Google AR failed to resume: ${e.javaClass.simpleName}"); false }
+    }
+    fun pauseAr() { runCatching { session?.pause() } }
+    fun closeAr() { runCatching { session?.close() }; session = null }
+
+    // ---------------------------------------------------------------- what the buttons do (UI thread -> GL thread)
+    @Volatile private var photoWanted = 0
+    fun takePhoto() = post { photoWanted = 30 }
+    fun toggleFreeze() = post {
+        frozen = !frozen
+        if (frozen) { System.arraycopy(viewDraw, 0, viewFrozen, 0, 16); System.arraycopy(projDraw, 0, projFrozen, 0, 16) }
+        a.diary(if (frozen) "view frozen (picture held, phone can rest)" else "view live again")
+        if (!frozen && lostShown) a.message(Words.lost, photoThumb)
+        controls()
+    }
+    fun toggleSwitch() = post {
+        motionOn = !motionOn; a.buzz(18); a.diary("switch " + if (motionOn) "on" else "off"); controls()
+    }
+    fun scaleBy(f: Float) = post {
+        cancelHands()
+        when (phase) {
+            Phase.SIZE -> size = (size * f).coerceIn(SIZE_MIN, SIZE_MAX)
+            Phase.BUILD, Phase.DONE -> zoom = (zoom * f).coerceIn(1f, ZOOM_MAX)
+            else -> {}
+        }
+    }
+    fun scaleEnded() = post {
+        if (phase == Phase.SIZE) a.diary("size set ×%.2f (model %.0f mm tall)".format(size, bp.height * size))
+        else a.diary("zoom ×%.1f".format(zoom))
+    }
+
+    private fun enter(p: Phase) {
+        phase = p
+        a.diary("phase: $p" + if (p == Phase.BUILD) " (step ${run.stepIndex + 1} of ${bp.steps.size})" else "")
+        when (p) {
+            Phase.PHOTO -> { a.message(Words.photo); a.showManual(null) }
+            Phase.SEEK -> a.message(Words.seeking)
+            Phase.PLANE -> a.message(Words.plane)
+            Phase.SIZE -> phaseCard()
+            Phase.BUILD -> { phaseCard(); layoutTable(); a.showManual(ManualArt.page(bp, run.stepIndex, Words.lang)) }
+            Phase.DONE -> { phaseCard(); a.showManual(null) }
+        }
+        controls()
+    }
+    /** the card each model phase normally shows (after the lost-table card goes away) */
+    private fun phaseCard() {
+        when (phase) {
+            Phase.SIZE -> a.message(Words.size, null, Words.startBuilding to { post { if (phase == Phase.SIZE) enter(if (run.done) Phase.DONE else Phase.BUILD) } })
+            Phase.DONE -> a.message(Words.finished)
+            else -> a.message(null)
+        }
+    }
+    private fun controls() = a.controls(
+        shutterOn = phase == Phase.PHOTO,
+        freezeOn = phase == Phase.SIZE || phase == Phase.BUILD || phase == Phase.DONE,
+        frozen = frozen,
+        switchOn = if (phase == Phase.DONE) motionOn else null)
+
+    // ---------------------------------------------------------------- picture and view
+    private var w = 1; private var h = 1
+    private var camProg = 0; private var stillProg = 0; private var meshProg = 0; private var shadowProg = 0
+    private var camTex = 0; private var stillTex = 0; private var stillFbo = 0
+    private val ndc = buf(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
+    private val uvCam = buf(FloatArray(8)); private val uvStill = buf(FloatArray(8))
+    private var frozen = false
+    private var zoom = 1f
+    private var lightK = 1f
+    private val viewLive = FloatArray(16); private val projLive = FloatArray(16)
+    private val viewDraw = FloatArray(16); private val projDraw = FloatArray(16)
+    private val viewFrozen = FloatArray(16); private val projFrozen = FloatArray(16)
+    private var haveView = false
+    private val vp = FloatArray(16); private val mvp = FloatArray(16); private val modelM = FloatArray(16); private val tmp = FloatArray(16)
+    private val eye = FloatArray(3)
+
+    // ---------------------------------------------------------------- the table and the kit
+    private var anchor: Anchor? = null
+    private val tableM = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+    private var faceX = 0f; private var faceZ = 1f
+    private var size = 1f
+    private var lostSince = 0L; private var lostShown = false
+    private var photo: Bitmap? = null; private var photoThumb: Bitmap? = null
+    private var seekSince = 0L; private var seekGaveUp = false
+
+    private val meshes = HashMap<String, FloatBuffer>()        // shape key -> triangles
+    private val centroids = HashMap<String, FloatArray>()      // shape key -> mesh centre
+    private lateinit var screwMesh: FloatBuffer
+    private var footR = 60f                                    // how far the built model reaches from its centre (mm)
+
+    /** a part lying on the table, in the hand, or gliding */
+    private inner class Item(var part: String, val restPos: FloatArray, val restQ: FloatArray) {
+        val pos = restPos.copyOf(); val q = restQ.copyOf()
+        var state = 0      // 0 rest, 1 held, 2 gliding in, 3 gliding back
+        var t = 0f; var fromPos = pos.copyOf(); var fromQ = q.copyOf(); var toPos = pos.copyOf(); var toQ = q.copyOf(); var spot: String? = null
+        val shapeKey get() = bp.byId.getValue(part).shape.key
+        fun matrix(): FloatArray = Mat4.mul(Mat4.translate(pos[0], pos[1], pos[2]), qMat(q))
+        fun centre(): FloatArray { val c = centroids.getValue(shapeKey); return Mat4.point(matrix(), c[0], c[1], c[2]) }
+    }
+    private val items = ArrayList<Item>()
+    private var held: Item? = null
+    private var heldPlaneY = 0f
+    private var holdFix = -1; private var holdX = 0f; private var holdY = 0f
+    private val fixProgress = HashMap<Int, Float>()
+    private var stepDoneAt = 0L
+    private var motionOn = false; private var motionT = 0f
+    private var lastMs = 0L
+
+    // ---------------------------------------------------------------- GL setup
+    override fun onSurfaceCreated(g: GL10?, c: EGLConfig?) {
+        GLES20.glClearColor(0.08f, 0.07f, 0.06f, 1f)
+        camProg = program(CAM_VS, CAM_FS); stillProg = program(CAM_VS, STILL_FS)
+        meshProg = program(MESH_VS, MESH_FS); shadowProg = program(SHADOW_VS, SHADOW_FS)
+        locs.clear()
+        val t = IntArray(1); GLES20.glGenTextures(1, t, 0); camTex = t[0]
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, camTex)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        if (meshes.isEmpty()) buildMeshes()
+        stillTex = 0; stillFbo = 0
+    }
+    override fun onSurfaceChanged(g: GL10?, width: Int, height: Int) {
+        w = width; h = height; GLES20.glViewport(0, 0, w, h); geoSet = false
+        if (stillTex != 0) { GLES20.glDeleteTextures(1, intArrayOf(stillTex), 0); GLES20.glDeleteFramebuffers(1, intArrayOf(stillFbo), 0) }
+        val t = IntArray(1); GLES20.glGenTextures(1, t, 0); stillTex = t[0]
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, stillTex)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        val f = IntArray(1); GLES20.glGenFramebuffers(1, f, 0); stillFbo = f[0]
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, stillFbo)
+        GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, stillTex, 0)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+    }
+
+    private fun buildMeshes() {
+        for (p in bp.pieces) if (p.shape.key !in meshes) {
+            val m = Shapes.build(p.shape)
+            meshes[p.shape.key] = buf(m)
+            var sx = 0f; var sy = 0f; var sz = 0f; var n = 0
+            var i = 0; while (i < m.size) { sx += m[i]; sy += m[i + 1]; sz += m[i + 2]; n++; i += 6 }
+            centroids[p.shape.key] = floatArrayOf(sx / n, sy / n, sz / n)
+        }
+        screwMesh = buf(Shapes.screw())
+        var r = 30f
+        for (p in bp.pieces) {
+            val m = Shapes.build(p.shape); val pm = Mat4.placed(bp.placementOf.getValue(p.id), bp.tabs[p.id], 1f)
+            var i = 0; while (i < m.size) { val v = Mat4.point(pm, m[i], m[i + 1], m[i + 2]); r = max(r, hypot(v[0], v[2])); i += 6 }
+        }
+        footR = r
+    }
+
+    // ---------------------------------------------------------------- one frame
+    override fun onDrawFrame(g: GL10?) {
+        val now = SystemClock.uptimeMillis()
+        val dt = if (lastMs == 0L) 0f else ((now - lastMs) / 1000f).coerceIn(0f, 0.05f)
+        lastMs = now
+        while (true) { val c = cmds.poll() ?: break; c() }
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        val s = session ?: return
+        val f: Frame
+        try {
+            if (!geoSet) { @Suppress("DEPRECATION") s.setDisplayGeometry(a.windowManager.defaultDisplay.rotation, w, h); geoSet = true }
+            s.setCameraTextureName(camTex)
+            f = s.update()
+        } catch (e: Exception) { a.diary("frame error: ${e.javaClass.simpleName}"); return }
+        if (f.hasDisplayGeometryChanged()) {
+            ndc.position(0); uvCam.position(0)
+            f.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES, ndc, Coordinates2d.TEXTURE_NORMALIZED, uvCam)
+        }
+        val cam = f.camera
+        val tracking = cam.trackingState == TrackingState.TRACKING
+        if (tracking) { cam.getViewMatrix(viewLive, 0); cam.getProjectionMatrix(projLive, 0, 0.01f, 30f) }
+        f.lightEstimate?.let { if (it.state == LightEstimate.State.VALID) lightK += ((it.pixelIntensity * 2.1f).coerceIn(0.55f, 1.35f) - lightK) * 0.05f }
+
+        // the picture: copied into the still unless frozen; dimmed a little while the table is lost
+        if (!frozen && f.timestamp != 0L) copyCamera()
+        drawStill(if (lostShown && !frozen) 0.7f else 1f)
+
+        try {
+            when (phase) {
+                Phase.PHOTO -> photoFrame(f)
+                Phase.SEEK -> seekFrame(f, cam, now)
+                Phase.PLANE -> planeFrame(f, cam, tracking)
+                Phase.SIZE, Phase.BUILD, Phase.DONE -> modelFrame(cam, tracking, now, dt)
+            }
+        } catch (e: Exception) { a.diary("frame error in $phase: ${e.javaClass.simpleName} ${e.message}") }
+    }
+
+    // ---------------------------------------------------------------- 1. the photo of the player's own spot
+    private fun photoFrame(f: Frame) {
+        drainTaps()
+        if (photoWanted <= 0) return
+        val img = try { f.acquireCameraImage() } catch (e: NotYetAvailableException) { photoWanted--; if (photoWanted == 0) failPhoto("camera picture not ready"); return }
+        photoWanted = 0
+        val iw = img.width; val ih = img.height
+        val side = (min(iw, ih) * 0.72f).toInt(); val x0 = (iw - side) / 2; val y0 = (ih - side) / 2
+        val bmp: Bitmap = try {
+            val plane = img.planes[0]; val yb = plane.buffer; val rs = plane.rowStride; val ps = plane.pixelStride
+            val px = IntArray(side * side)
+            for (y in 0 until side) for (x in 0 until side) {
+                val v = yb.get((y0 + y) * rs + (x0 + x) * ps).toInt() and 0xff
+                px[y * side + x] = (0xff shl 24) or (v shl 16) or (v shl 8) or v
+            }
+            Bitmap.createBitmap(px, side, side, Bitmap.Config.ARGB_8888)
+        } finally { img.close() }
+        // how wide the photographed square is on the real table: Google AR hits at its left and right edges
+        val ip = floatArrayOf(x0.toFloat(), ih / 2f, (x0 + side).toFloat(), ih / 2f); val vp2 = FloatArray(4)
+        f.transformCoordinates2d(Coordinates2d.IMAGE_PIXELS, ip, Coordinates2d.VIEW, vp2)
+        val h1 = f.hitTest(vp2[0], vp2[1]).firstOrNull(); val h2 = f.hitTest(vp2[2], vp2[3]).firstOrNull()
+        var widthM = 0f
+        if (h1 != null && h2 != null) {
+            val p = h1.hitPose; val q = h2.hitPose
+            widthM = sqrt((p.tx() - q.tx()).let { it * it } + (p.ty() - q.ty()).let { it * it } + (p.tz() - q.tz()).let { it * it })
+        }
+        val known = widthM in 0.04f..1.5f
+        a.diary("photo taken: ${side}×${side} px from a ${iw}×${ih} camera picture; width on the table " + if (known) "%.2f m (measured)".format(widthM) else "unknown (Google AR will learn it)")
+        val s = session ?: return
+        val db = AugmentedImageDatabase(s)
+        try {
+            if (known) db.addImage("spot", bmp, widthM) else db.addImage("spot", bmp)
+        } catch (e: ImageInsufficientQualityException) {
+            a.diary("photo refused by Google AR: too plain to track"); a.buzz(40)
+            a.message(Words.tooPlain, null, Words.tryAgain to { post { enter(Phase.PHOTO) } }); controls(); return
+        } catch (e: Exception) { failPhoto("${e.javaClass.simpleName} ${e.message}"); return }
+        val c = config ?: return
+        c.augmentedImageDatabase = db
+        try { s.configure(c) } catch (e: Exception) {
+            a.diary("reconfigure while running failed (${e.javaClass.simpleName}); pausing to add the photo")
+            runCatching { s.pause(); s.configure(c); s.resume() }.onFailure { failPhoto("could not add the photo: ${it.javaClass.simpleName}"); return }
+        }
+        photo = bmp
+        photoThumb = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, android.graphics.Matrix().apply { postRotate(90f) }, true)
+        a.buzz(20)
+        seekSince = SystemClock.uptimeMillis(); seekGaveUp = false
+        enter(Phase.SEEK)
+    }
+    private fun failPhoto(why: String) {
+        a.diary("photo failed: $why")
+        a.message(Words.tooPlain, null, Words.tryAgain to { post { enter(Phase.PHOTO) } })
+        controls()
+    }
+
+    // ---------------------------------------------------------------- 2. finding the photo on the table
+    private fun seekFrame(f: Frame, cam: com.google.ar.core.Camera, now: Long) {
+        drainTaps()
+        for (img in f.getUpdatedTrackables(AugmentedImage::class.java)) {
+            if (img.trackingState == TrackingState.TRACKING && img.trackingMethod == AugmentedImage.TrackingMethod.FULL_TRACKING) {
+                val an = runCatching { img.createAnchor(img.centerPose) }.getOrNull() ?: continue
+                a.diary("found your spot after %.1f s: picture %.0f×%.0f mm on the table; the kit is anchored to it".format((now - seekSince) / 1000f, img.extentX * 1000, img.extentZ * 1000))
+                pin(an, cam); a.buzz(25)
+                enter(Phase.SIZE); return
+            }
+        }
+        if (!seekGaveUp && now - seekSince > SEEK_PATIENCE_MS) {
+            seekGaveUp = true
+            a.diary("spot not found after ${SEEK_PATIENCE_MS / 1000} s (camera ${cam.trackingState}); offering a new photo or the table")
+            a.message(Words.notFound, photoThumb, Words.photoAgain to { post { enter(Phase.PHOTO) } }, Words.useTable to { post { enter(Phase.PLANE) } })
+        }
+    }
+
+    // ---------------------------------------------------------------- 2b. fallback: a plain table anchor
+    private fun planeFrame(f: Frame, cam: com.google.ar.core.Camera, tracking: Boolean) {
+        while (true) {
+            val t = touches.poll() ?: break
+            if (t[0].toInt() != UP || !tracking) continue
+            val hit = f.hitTest(t[1], t[2]).firstOrNull { r -> val tr = r.trackable; tr is Plane && tr.type == Plane.Type.HORIZONTAL_UPWARD_FACING && tr.isPoseInPolygon(r.hitPose) }
+            if (hit == null) { a.diary("tap at %.0f,%.0f: no table found there yet".format(t[1], t[2])); continue }
+            val an = runCatching { hit.createAnchor() }.getOrNull() ?: continue
+            a.diary("kit anchored to the table plane (no photo)"); pin(an, cam); a.buzz(25)
+            enter(Phase.SIZE); return
+        }
+    }
+    private fun pin(an: Anchor, cam: com.google.ar.core.Camera) {
+        anchor?.detach(); anchor = an
+        val p = an.pose; val c = cam.pose
+        val dx = c.tx() - p.tx(); val dz = c.tz() - p.tz(); val l = hypot(dx, dz)
+        if (l > 1e-4f) { faceX = dx / l; faceZ = dz / l }
+        smoothOk = false; steady(p.tx(), p.ty(), p.tz())
+        lostSince = 0L; lostShown = false
+    }
+
+    /** Google AR nudges an anchor a few millimetres every frame: glide toward it instead of shaking; accept a big jump only if it stays (from AR Build) */
+    private var smX = 0f; private var smY = 0f; private var smZ = 0f; private var smoothOk = false; private var jumpFrames = 0
+    private fun steady(x: Float, y: Float, z: Float) {
+        val dx = x - smX; val dy = y - smY; val dz = z - smZ
+        val d = sqrt(dx * dx + dy * dy + dz * dz)
+        if (!smoothOk) { smX = x; smY = y; smZ = z; smoothOk = true; jumpFrames = 0 }
+        else if (d > 0.03f) { if (++jumpFrames >= 30) { a.diary("Google AR moved the kit's spot %.1f cm and kept it there".format(d * 100f)); smX = x; smY = y; smZ = z; jumpFrames = 0 } }
+        else { jumpFrames = 0; if (d > 0.002f) { val k = 0.06f; smX += dx * k; smY += dy * k; smZ += dz * k } }
+        java.util.Arrays.fill(tableM, 0f)
+        tableM[0] = faceZ; tableM[2] = -faceX; tableM[5] = 1f; tableM[8] = faceX; tableM[10] = faceZ
+        tableM[12] = smX; tableM[13] = smY; tableM[14] = smZ; tableM[15] = 1f
+    }
+
+    // ---------------------------------------------------------------- 3-5. the model on the table
+    private fun modelFrame(cam: com.google.ar.core.Camera, tracking: Boolean, now: Long, dt: Float) {
+        val an = anchor ?: return
+        val good = tracking && an.trackingState == TrackingState.TRACKING
+        if (good && !frozen) {
+            System.arraycopy(viewLive, 0, viewDraw, 0, 16); System.arraycopy(projLive, 0, projDraw, 0, 16); haveView = true
+            val p = an.pose; steady(p.tx(), p.ty(), p.tz())
+        }
+        // lost-table rescue: the model stays where it was on screen, nothing is undone, a calm card asks for the spot
+        if (!good && !frozen) {
+            if (lostSince == 0L) { lostSince = now; a.diary("table lost (camera ${cam.trackingState}" + (if (!tracking) ", ${cam.trackingFailureReason}" else ", kit anchor ${an.trackingState}") + ")"); cancelHands() }
+            if (!lostShown && now - lostSince > 500) { lostShown = true; a.message(Words.lost, photoThumb) }
+        } else if (good && lostSince != 0L) {
+            a.diary("table back after %.1f s".format((now - lostSince) / 1000f))
+            lostSince = 0L
+            if (lostShown) { lostShown = false; phaseCard() }
+        }
+        if (!haveView) { drainTaps(); return }
+        val v = if (frozen) viewFrozen else viewDraw; val pr = (if (frozen) projFrozen else projDraw).copyOf()
+        if (zoom != 1f) for (i in intArrayOf(0, 4, 8, 12, 1, 5, 9, 13)) pr[i] *= zoom
+        Matrix.multiplyMM(vp, 0, pr, 0, v, 0)
+        Matrix.invertM(tmp, 0, v, 0); eye[0] = tmp[12]; eye[1] = tmp[13]; eye[2] = tmp[14]
+        val sc = size / 1000f
+        Matrix.multiplyMM(modelM, 0, tableM, 0, Mat4.scale(sc), 0)
+
+        if (phase == Phase.BUILD && !lostShown) { handleTouches(); hands(now, dt) } else drainTaps()
+        if (phase == Phase.DONE && motionOn) motionT += dt
+
+        drawScene()
+    }
+
+    // ---------------------------------------------------------------- the hands
+    private fun cancelHands() {
+        held?.let { glideBack(it) }; held = null; holdFix = -1
+    }
+    private fun handleTouches() {
+        while (true) {
+            val t = touches.poll() ?: break
+            val kind = t[0].toInt(); val x = t[1]; val y = t[2]
+            when (kind) {
+                DOWN -> {
+                    val it = pickItem(x, y)
+                    if (it != null) {
+                        held = it; it.state = 1; it.t = 0f
+                        val spot = freeSpots(it.part).firstOrNull()
+                        heldPlaneY = spot?.let { s -> spotCentre(s)[1] } ?: 20f
+                        a.diary("picked up ${it.part}"); a.buzz(8)
+                        moveHeld(x, y)
+                    } else {
+                        val fx = pickFix(x, y)
+                        if (fx >= 0) { holdFix = fx; holdX = x; holdY = y; a.diary("pressing ${fixName(fx)}") }
+                        else a.diary("touch at %.0f,%.0f: nothing there".format(x, y))
+                    }
+                }
+                MOVE -> {
+                    held?.let { moveHeld(x, y) }
+                    if (holdFix >= 0 && hypot(x - holdX, y - holdY) > w * 0.09f) { a.diary("let go of ${fixName(holdFix)} (finger slid off) at %.0f%%".format((fixProgress[holdFix] ?: 0f) * 100)); holdFix = -1 }
+                }
+                UP, CANCEL -> {
+                    held?.let { if (it.state == 1) { a.diary("put ${it.part} back on the table (not near its spot)"); glideBack(it) } }
+                    held = null
+                    if (holdFix >= 0) { a.diary("let go of ${fixName(holdFix)} at %.0f%%".format((fixProgress[holdFix] ?: 0f) * 100)); holdFix = -1 }
+                }
+            }
+        }
+    }
+    private fun drainTaps() { touches.clear() }
+
+    /** the held part follows the finger at the height of its spot; near the spot (on screen) it glides in */
+    private fun moveHeld(x: Float, y: Float) {
+        val it = held ?: return
+        if (it.state != 1) return
+        val hit = rayToPlane(x, y, heldPlaneY) ?: return
+        val spots = freeSpots(it.part); if (spots.isEmpty()) return
+        val near = spots.minByOrNull { s -> screenDist(spotCentre(s), x, y) }!!
+        val c = centroids.getValue(it.shapeKey)
+        val rq = qFromMat(Mat4.euler(near.rot))
+        qSlerpInto(it.q, it.q, rq, 0.35f)
+        val rc = Mat4.point(qMat(it.q), c[0], c[1], c[2])
+        it.pos[0] = hit[0] - rc[0]; it.pos[1] = hit[1] - rc[1] + 6f; it.pos[2] = hit[2] - rc[2]
+        if (screenDist(spotCentre(near), x, y) < reach()) {
+            it.state = 2; it.t = 0f; it.spot = near.part
+            System.arraycopy(it.pos, 0, it.fromPos, 0, 3); System.arraycopy(it.q, 0, it.fromQ, 0, 4)
+            System.arraycopy(near.pos, 0, it.toPos, 0, 3); System.arraycopy(rq, 0, it.toQ, 0, 4)
+            a.diary("${it.part} glides into its spot (${near.part})")
+            held = null
+        }
+    }
+    private fun freeSpots(part: String) = run.spotsFor(part).filter { s -> items.none { o -> o.state == 2 && o.spot == s.part } }
+    private fun glideBack(it: Item) {
+        it.state = 3; it.t = 0f
+        System.arraycopy(it.pos, 0, it.fromPos, 0, 3); System.arraycopy(it.q, 0, it.fromQ, 0, 4)
+        System.arraycopy(it.restPos, 0, it.toPos, 0, 3); System.arraycopy(it.restQ, 0, it.toQ, 0, 4)
+    }
+    private fun reach() = w * 0.12f
+
+    private fun hands(now: Long, dt: Float) {
+        // glides
+        val iter = items.iterator()
+        while (iter.hasNext()) {
+            val it = iter.next()
+            if (it.state != 2 && it.state != 3) continue
+            it.t = min(1f, it.t + dt / (if (it.state == 2) 0.28f else 0.32f))
+            val e = 1f - (1f - it.t) * (1f - it.t) * (1f - it.t)
+            for (k in 0..2) it.pos[k] = it.fromPos[k] + (it.toPos[k] - it.fromPos[k]) * e
+            qSlerpInto(it.q, it.fromQ, it.toQ, e)
+            if (it.t >= 1f) {
+                if (it.state == 2) {
+                    val spot = it.spot!!
+                    // twin parts: whichever twin was dragged, the spot is filled; the twin still on the table takes the dragged one's name
+                    if (!run.place(spot)) { a.diary("spot $spot was already filled; ${it.part} goes back"); it.state = 3; it.t = 0f
+                        System.arraycopy(it.pos, 0, it.fromPos, 0, 3); System.arraycopy(it.q, 0, it.fromQ, 0, 4)
+                        System.arraycopy(it.restPos, 0, it.toPos, 0, 3); System.arraycopy(it.restQ, 0, it.toQ, 0, 4); continue }
+                    if (spot != it.part) items.firstOrNull { o -> o !== it && o.part == spot }?.part = it.part
+                    iter.remove(); a.buzz(14); a.saveRun(run.save())
+                    a.diary("placed $spot · ${run.loose().size} part(s) of this step left" + if (run.allIn() && run.openFixes().isNotEmpty()) " · screws/tabs ready" else "")
+                } else it.state = 0
+            }
+        }
+        // press and hold
+        if (holdFix >= 0 && holdFix in run.openFixes()) {
+            val p = (fixProgress[holdFix] ?: 0f) + dt / HOLD_S
+            fixProgress[holdFix] = min(1f, p)
+            if (p >= 1f) {
+                run.fix(holdFix); a.buzz(32); a.saveRun(run.save())
+                a.diary("${fixName(holdFix)} done · ${run.openFixes().size} left in this step")
+                holdFix = -1
+            }
+        }
+        // the step is complete: a breath, then the next page
+        if (run.stepComplete()) {
+            if (stepDoneAt == 0L) stepDoneAt = now
+            if (now - stepDoneAt > 700) {
+                stepDoneAt = 0L; fixProgress.clear()
+                val finished = run.stepIndex + 1
+                run.advance(); a.saveRun(run.save()); a.buzzTwice()
+                a.diary("step $finished of ${bp.steps.size} complete")
+                if (run.done) { a.diary("kit ${bp.id} finished"); enter(Phase.DONE) }
+                else { layoutTable(); a.showManual(ManualArt.page(bp, run.stepIndex, Words.lang)); a.diary("now step ${run.stepIndex + 1}: ${run.loose().joinToString()}") }
+            }
+        } else stepDoneAt = 0L
+    }
+
+    private fun fixName(i: Int): String = when (val f = run.step?.fixes?.getOrNull(i)) { is Fix.Screw -> "screw ${i + 1}"; is Fix.Tab -> "tab on ${f.part}"; else -> "fix $i" }
+
+    // ---------------------------------------------------------------- laying the step's parts on the table, in front of the model
+    private fun layoutTable() {
+        items.clear(); held = null; holdFix = -1
+        val loose = run.loose(); if (loose.isEmpty()) return
+        class Lay(val part: String, val rot: FloatArray, val lowY: Float, val cx: Float, val cz: Float, val r: Float)
+        val lays = loose.map { id ->
+            val piece = bp.byId.getValue(id); val pl = bp.placementOf.getValue(id)
+            val mesh = Shapes.build(piece.shape)
+            var rot = if (piece.shape.type == "extrude") Mat4.rotate(-90f, 1f, 0f, 0f) else Mat4.euler(pl.rot)
+            fun ext(m: FloatArray): FloatArray {   // minY, maxY, minX, maxX, minZ, maxZ
+                val e = floatArrayOf(Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE)
+                var i = 0; while (i < mesh.size) { val v = Mat4.point(m, mesh[i], mesh[i + 1], mesh[i + 2]); i += 6
+                    e[0] = min(e[0], v[1]); e[1] = max(e[1], v[1]); e[2] = min(e[2], v[0]); e[3] = max(e[3], v[0]); e[4] = min(e[4], v[2]); e[5] = max(e[5], v[2]) }
+                return e
+            }
+            var e = ext(rot)
+            // tall parts lie down, so they never hide the model
+            if (e[1] - e[0] > 1.3f * max(e[3] - e[2], e[5] - e[4])) { rot = Mat4.mul(Mat4.rotate(90f, 0f, 0f, 1f), rot); e = ext(rot) }
+            Lay(id, rot, e[0], (e[2] + e[3]) / 2, (e[4] + e[5]) / 2, max(e[3] - e[2], e[5] - e[4]) / 2)
+        }
+        val gap = 14f
+        val rows = if (lays.size >= 4) 2 else 1
+        val perRow = (lays.size + rows - 1) / rows
+        var z = footR + 22f
+        for (r in 0 until rows) {
+            val row = lays.drop(r * perRow).take(perRow); if (row.isEmpty()) break
+            val rowR = row.maxOf { it.r }
+            val total = row.sumOf { (2 * it.r).toDouble() }.toFloat() + gap * (row.size - 1)
+            var x = -total / 2
+            for (l in row) {
+                x += l.r
+                val pos = floatArrayOf(x - l.cx, -l.lowY, z + rowR - l.cz)
+                items += Item(l.part, pos, qFromMat(l.rot))
+                x += l.r + gap
+            }
+            z += 2 * rowR + gap
+        }
+        a.diary("table laid with ${items.size} part(s): ${items.joinToString { it.part }}")
+    }
+
+    // ---------------------------------------------------------------- picking
+    private fun project(p: FloatArray): FloatArray? {
+        Matrix.multiplyMM(mvp, 0, vp, 0, modelM, 0)
+        val v = floatArrayOf(p[0], p[1], p[2], 1f); val o = FloatArray(4); Matrix.multiplyMV(o, 0, mvp, 0, v, 0)
+        if (o[3] <= 1e-5f) return null
+        return floatArrayOf((o[0] / o[3] * 0.5f + 0.5f) * w, (1f - (o[1] / o[3] * 0.5f + 0.5f)) * h)
+    }
+    private fun screenDist(p: FloatArray, x: Float, y: Float): Float = project(p)?.let { hypot(it[0] - x, it[1] - y) } ?: Float.MAX_VALUE
+    private fun spotCentre(s: Placement): FloatArray { val c = centroids.getValue(bp.byId.getValue(s.part).shape.key); return Mat4.point(Mat4.placed(s), c[0], c[1], c[2]) }
+    private fun pickItem(x: Float, y: Float): Item? {
+        var best: Item? = null; var bd = Float.MAX_VALUE
+        for (it in items) {
+            if (it.state == 2) continue
+            val c = it.centre(); val sp = project(c) ?: continue
+            val edge = project(floatArrayOf(c[0] + 12f, c[1], c[2]))
+            val r = max(w * 0.08f, edge?.let { e -> hypot(e[0] - sp[0], e[1] - sp[1]) * 2.2f } ?: 0f)
+            val d = hypot(sp[0] - x, sp[1] - y)
+            if (d < r && d < bd) { bd = d; best = it }
+        }
+        return best
+    }
+    private fun pickFix(x: Float, y: Float): Int {
+        val st = run.step ?: return -1
+        var best = -1; var bd = w * 0.09f
+        for (i in run.openFixes()) {
+            val p = when (val f = st.fixes[i]) { is Fix.Screw -> f.pos; is Fix.Tab -> tabCentre(f) }
+            val d = screenDist(p, x, y)
+            if (d < bd) { bd = d; best = i }
+        }
+        return best
+    }
+    private fun tabCentre(t: Fix.Tab): FloatArray {
+        val c = centroids.getValue(bp.byId.getValue(t.part).shape.key)
+        return Mat4.point(Mat4.placed(bp.placementOf.getValue(t.part)), c[0], c[1], c[2])
+    }
+    /** the finger's ray, in model millimetres, meeting the level y = py */
+    private fun rayToPlane(x: Float, y: Float, py: Float): FloatArray? {
+        Matrix.multiplyMM(mvp, 0, vp, 0, modelM, 0)
+        val inv = FloatArray(16); if (!Matrix.invertM(inv, 0, mvp, 0)) return null
+        val nx = 2f * x / w - 1f; val ny = 1f - 2f * y / h
+        val a4 = FloatArray(4); val b4 = FloatArray(4)
+        Matrix.multiplyMV(a4, 0, inv, 0, floatArrayOf(nx, ny, -1f, 1f), 0); Matrix.multiplyMV(b4, 0, inv, 0, floatArrayOf(nx, ny, 1f, 1f), 0)
+        val ax = a4[0] / a4[3]; val ay = a4[1] / a4[3]; val az = a4[2] / a4[3]
+        val dx = b4[0] / b4[3] - ax; val dy = b4[1] / b4[3] - ay; val dz = b4[2] / b4[3] - az
+        if (abs(dy) < 1e-6f) return null
+        val t = (py - ay) / dy; if (t < 0f) return null
+        val p = floatArrayOf(ax + dx * t, py, az + dz * t)
+        // keep the hand within reach of the table around the model
+        val lim = footR * 4f; p[0] = p[0].coerceIn(-lim, lim); p[2] = p[2].coerceIn(-lim, lim)
+        return p
+    }
+
+    // ---------------------------------------------------------------- drawing
+    private fun drawScene() {
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST); GLES20.glDepthMask(true)
+        GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
+        // soft contact shadows first (on the table, no depth write)
+        GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA); GLES20.glDepthMask(false)
+        val built = phase != Phase.SIZE && (run.placed.isNotEmpty() || run.done)
+        if (built || phase == Phase.SIZE) shadow(0f, 0f, footR * 1.05f, 0.30f)
+        for (it in items) { val c = it.centre(); shadow(c[0], c[2], 22f, 0.22f * (1f - min(1f, max(0f, it.pos[1]) / 60f))) }
+        GLES20.glDepthMask(true); GLES20.glDisable(GLES20.GL_BLEND)
+
+        GLES20.glUseProgram(meshProg)
+        GLES20.glUniform3f(loc("uEye"), eye[0], eye[1], eye[2]); GLES20.glUniform1f(loc("uLight"), lightK)
+
+        if (phase == Phase.SIZE) {
+            // the finished model, faint, so the player can judge the size
+            GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            for (p in bp.pieces) drawPart(p.id, Mat4.placed(bp.placementOf.getValue(p.id), bp.tabs[p.id], 1f), 0.38f)
+            GLES20.glDisable(GLES20.GL_BLEND)
+            return
+        }
+        val glass = ArrayList<Pair<String, FloatArray>>()
+        val curStep = run.stepIndex
+        // placed parts
+        for (id in bp.pieces.map { it.id }) {
+            val si = bp.stepOf[id] ?: continue
+            if (!(si < curStep || id in run.placed || run.done)) continue
+            val m = Mat4.mul(motionOf(id), Mat4.placed(bp.placementOf.getValue(id), bp.tabs[id], foldOf(id)))
+            if (bp.byId.getValue(id).material == "glass") glass += id to m else drawPart(id, m, 1f)
+        }
+        // screws: earlier steps tight; this step's appear once all its parts are in
+        for ((si, s) in bp.steps.withIndex()) {
+            if (si > curStep && !run.done) break
+            val showLoose = si == curStep && !run.done
+            if (showLoose && !run.allIn()) continue
+            for ((fi, f) in s.fixes.withIndex()) if (f is Fix.Screw) {
+                val loose = if (showLoose && fi !in run.fixed) 1f - (fixProgress[fi] ?: 0f) else 0f
+                val owner = s.place.first().part
+                val m = Mat4.mul(if (bp.motions.any { it.type == "spin" && owner in it.parts }) motionOf(owner) else Mat4.identity(), ManualArt.screwMatrix(f, loose))
+                drawMesh(screwMesh, m, Metal.SCREW, 1f, 60f)
+            }
+        }
+        // the step's parts on the table and in the hand
+        for (it in items) drawPart(it.part, it.matrix(), 1f)
+        if (glass.isNotEmpty()) {
+            GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA); GLES20.glDepthMask(false)
+            for ((id, m) in glass) drawPart(id, m, 1f)
+            GLES20.glDepthMask(true); GLES20.glDisable(GLES20.GL_BLEND)
+        }
+    }
+    private fun foldOf(id: String): Float {
+        val tab = bp.tabs[id] ?: return 1f
+        val si = bp.stepOf[id] ?: return 1f
+        if (run.done || si < run.stepIndex) return 1f
+        val st = run.step ?: return 1f
+        val fi = st.fixes.indexOf(tab)
+        return if (fi in run.fixed) 1f else (fixProgress[fi] ?: 0f)
+    }
+    private fun motionOf(id: String): FloatArray {
+        if (phase != Phase.DONE || motionT == 0f) return Mat4.identity()
+        var m = Mat4.identity()
+        for (mo in bp.motions) if (id in mo.parts) {
+            val ang = if (mo.type == "spin") mo.speed * motionT
+            else mo.angle * (0.5f - 0.5f * cos(2.0 * Math.PI * motionT / mo.period).toFloat())
+            m = Mat4.mul(Mat4.about(mo.pivot, mo.axis, ang), m)
+        }
+        return m
+    }
+    private fun drawPart(id: String, local: FloatArray, fade: Float) {
+        val piece = bp.byId.getValue(id)
+        drawMesh(meshes.getValue(piece.shape.key), local, Metal.colour(piece.material), Metal.alpha(piece.material) * fade, Metal.gloss(piece.finish))
+    }
+    private val worldM = FloatArray(16)
+    private fun drawMesh(fb: FloatBuffer, local: FloatArray, col: FloatArray, alpha: Float, gloss: Float) {
+        if (fb.capacity() < 18) return
+        Matrix.multiplyMM(worldM, 0, modelM, 0, local, 0)
+        Matrix.multiplyMM(mvp, 0, vp, 0, worldM, 0)
+        GLES20.glUniformMatrix4fv(loc("uMVP"), 1, false, mvp, 0)
+        GLES20.glUniformMatrix4fv(loc("uM"), 1, false, worldM, 0)
+        GLES20.glUniform3f(loc("uCol"), col[0], col[1], col[2])
+        GLES20.glUniform1f(loc("uA"), alpha); GLES20.glUniform1f(loc("uGloss"), gloss)
+        val ap = GLES20.glGetAttribLocation(meshProg, "p"); val an = GLES20.glGetAttribLocation(meshProg, "n")
+        fb.position(0); GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_FLOAT, false, 24, fb); GLES20.glEnableVertexAttribArray(ap)
+        fb.position(3); GLES20.glVertexAttribPointer(an, 3, GLES20.GL_FLOAT, false, 24, fb); GLES20.glEnableVertexAttribArray(an)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, fb.capacity() / 6)
+        fb.position(0)
+    }
+    private val shadowQuad = buf(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
+    private fun shadow(x: Float, z: Float, r: Float, alpha: Float) {
+        if (alpha <= 0.01f) return
+        GLES20.glUseProgram(shadowProg)
+        val local = Mat4.mul(Mat4.translate(x, 0.4f, z), Mat4.scale(r))
+        Matrix.multiplyMM(worldM, 0, modelM, 0, local, 0); Matrix.multiplyMM(mvp, 0, vp, 0, worldM, 0)
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(shadowProg, "uMVP"), 1, false, mvp, 0)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(shadowProg, "uA"), alpha)
+        val ap = GLES20.glGetAttribLocation(shadowProg, "p")
+        shadowQuad.position(0); GLES20.glVertexAttribPointer(ap, 2, GLES20.GL_FLOAT, false, 0, shadowQuad); GLES20.glEnableVertexAttribArray(ap)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glUseProgram(meshProg)
+    }
+
+    private fun copyCamera() {
+        if (stillFbo == 0) return
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, stillFbo); GLES20.glViewport(0, 0, w, h)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST); GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glUseProgram(camProg)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, camTex)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(camProg, "s"), 0)
+        quad(camProg, uvCam)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+    }
+    private fun drawStill(dim: Float) {
+        if (stillTex == 0) return
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST); GLES20.glDisable(GLES20.GL_BLEND); GLES20.glDepthMask(false)
+        GLES20.glUseProgram(stillProg)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, stillTex)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(stillProg, "s"), 0)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(stillProg, "uDim"), dim)
+        val z = if (phase == Phase.BUILD || phase == Phase.DONE) zoom else 1f
+        for (i in 0 until 4) { uvStill.put(i * 2, 0.5f + (ndc.get(i * 2) * 0.5f) / z); uvStill.put(i * 2 + 1, 0.5f + (ndc.get(i * 2 + 1) * 0.5f) / z) }
+        quad(stillProg, uvStill)
+        GLES20.glDepthMask(true)
+    }
+    private fun quad(prog: Int, uv: FloatBuffer) {
+        val ap = GLES20.glGetAttribLocation(prog, "p"); val at = GLES20.glGetAttribLocation(prog, "t")
+        ndc.position(0); uv.position(0)
+        GLES20.glVertexAttribPointer(ap, 2, GLES20.GL_FLOAT, false, 0, ndc); GLES20.glEnableVertexAttribArray(ap)
+        GLES20.glVertexAttribPointer(at, 2, GLES20.GL_FLOAT, false, 0, uv); GLES20.glEnableVertexAttribArray(at)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(ap); GLES20.glDisableVertexAttribArray(at)
+    }
+
+    private val locs = HashMap<String, Int>()
+    private fun loc(n: String) = locs.getOrPut(n) { GLES20.glGetUniformLocation(meshProg, n) }
+    private fun buf(f: FloatArray): FloatBuffer = ByteBuffer.allocateDirect(max(4, f.size * 4)).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(f); position(0) }
+    private fun program(vs: String, fs: String): Int {
+        fun sh(type: Int, src: String) = GLES20.glCreateShader(type).also {
+            GLES20.glShaderSource(it, src); GLES20.glCompileShader(it)
+            val ok = IntArray(1); GLES20.glGetShaderiv(it, GLES20.GL_COMPILE_STATUS, ok, 0)
+            if (ok[0] == 0) a.diary("shader error: " + GLES20.glGetShaderInfoLog(it))
+        }
+        return GLES20.glCreateProgram().also { p -> GLES20.glAttachShader(p, sh(GLES20.GL_VERTEX_SHADER, vs)); GLES20.glAttachShader(p, sh(GLES20.GL_FRAGMENT_SHADER, fs)); GLES20.glLinkProgram(p) }
+    }
+
+    // ---------------------------------------------------------------- turning, smoothly (quaternions x,y,z,w)
+    private fun qFromMat(m: FloatArray): FloatArray {
+        val tr = m[0] + m[5] + m[10]
+        val q = FloatArray(4)
+        if (tr > 0) { val s = sqrt(tr + 1f) * 2f; q[3] = 0.25f * s; q[0] = (m[6] - m[9]) / s; q[1] = (m[8] - m[2]) / s; q[2] = (m[1] - m[4]) / s }
+        else if (m[0] > m[5] && m[0] > m[10]) { val s = sqrt(1f + m[0] - m[5] - m[10]) * 2f; q[3] = (m[6] - m[9]) / s; q[0] = 0.25f * s; q[1] = (m[4] + m[1]) / s; q[2] = (m[8] + m[2]) / s }
+        else if (m[5] > m[10]) { val s = sqrt(1f + m[5] - m[0] - m[10]) * 2f; q[3] = (m[8] - m[2]) / s; q[0] = (m[4] + m[1]) / s; q[1] = 0.25f * s; q[2] = (m[9] + m[6]) / s }
+        else { val s = sqrt(1f + m[10] - m[0] - m[5]) * 2f; q[3] = (m[1] - m[4]) / s; q[0] = (m[8] + m[2]) / s; q[1] = (m[9] + m[6]) / s; q[2] = 0.25f * s }
+        return q
+    }
+    private fun qMat(q: FloatArray): FloatArray {
+        val x = q[0]; val y = q[1]; val z = q[2]; val ww = q[3]
+        val m = Mat4.identity()
+        m[0] = 1 - 2 * (y * y + z * z); m[1] = 2 * (x * y + z * ww); m[2] = 2 * (x * z - y * ww)
+        m[4] = 2 * (x * y - z * ww); m[5] = 1 - 2 * (x * x + z * z); m[6] = 2 * (y * z + x * ww)
+        m[8] = 2 * (x * z + y * ww); m[9] = 2 * (y * z - x * ww); m[10] = 1 - 2 * (x * x + y * y)
+        return m
+    }
+    private fun qSlerpInto(out: FloatArray, a0: FloatArray, b0: FloatArray, t: Float) {
+        var bx = b0[0]; var by = b0[1]; var bz = b0[2]; var bw = b0[3]
+        var d = a0[0] * bx + a0[1] * by + a0[2] * bz + a0[3] * bw
+        if (d < 0) { d = -d; bx = -bx; by = -by; bz = -bz; bw = -bw }
+        val k0: Float; val k1: Float
+        if (d > 0.9995f) { k0 = 1 - t; k1 = t } else {
+            val th = kotlin.math.acos(d.toDouble()); val s = kotlin.math.sin(th)
+            k0 = (kotlin.math.sin((1 - t) * th) / s).toFloat(); k1 = (kotlin.math.sin(t * th) / s).toFloat()
+        }
+        val x = k0 * a0[0] + k1 * bx; val y = k0 * a0[1] + k1 * by; val z = k0 * a0[2] + k1 * bz; val ww = k0 * a0[3] + k1 * bw
+        val l = sqrt(x * x + y * y + z * z + ww * ww).coerceAtLeast(1e-9f)
+        out[0] = x / l; out[1] = y / l; out[2] = z / l; out[3] = ww / l
+    }
+}

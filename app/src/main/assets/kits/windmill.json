@@ -1,0 +1,34 @@
+{
+  "id": "windmill", "name": {"en": "Windmill", "es": "Molino de viento"}, "family": "real", "parts": 8, "height": 150,
+  "shapes": {
+    "base":  {"type": "box", "w": 84, "h": 6, "d": 84},
+    "tower": {"type": "cyl", "r": 28, "r2": 18, "h": 92, "seg": 8},
+    "cap":   {"type": "cyl", "r": 23, "r2": 3, "h": 26, "seg": 8},
+    "hub":   {"type": "cyl", "r": 6, "h": 12, "seg": 16},
+    "sail":  {"type": "extrude", "t": 2, "points": [[-3,8],[3,8],[3,20],[11,22],[11,64],[-5,64],[-5,22],[-3,20]]}
+  },
+  "pieces": [
+    {"id": "base",  "name": {"en": "base plate", "es": "placa base"}, "shape": "base", "material": "gunmetal", "finish": "brushed"},
+    {"id": "tower", "name": {"en": "tower", "es": "torre"}, "shape": "tower", "material": "steel", "finish": "brushed"},
+    {"id": "cap",   "name": {"en": "cap", "es": "tejado"}, "shape": "cap", "material": "copper", "finish": "polished"},
+    {"id": "hub",   "name": {"en": "hub", "es": "eje"}, "shape": "hub", "material": "brass", "finish": "polished"},
+    {"id": "sail1", "name": {"en": "sail", "es": "aspa"}, "shape": "sail", "material": "brass", "finish": "polished"},
+    {"id": "sail2", "name": {"en": "sail", "es": "aspa"}, "shape": "sail", "material": "brass", "finish": "polished"},
+    {"id": "sail3", "name": {"en": "sail", "es": "aspa"}, "shape": "sail", "material": "brass", "finish": "polished"},
+    {"id": "sail4", "name": {"en": "sail", "es": "aspa"}, "shape": "sail", "material": "brass", "finish": "polished"}
+  ],
+  "steps": [
+    {"place": [{"part": "base", "pos": [0,0,0]}, {"part": "tower", "pos": [0,6,0]}],
+     "fix": [{"screw": [-24,6,24]}, {"screw": [24,6,24]}], "view": [25, 35]},
+    {"place": [{"part": "cap", "pos": [0,98,0]}],
+     "fix": [{"screw": [0,124,0]}], "view": [25, 25]},
+    {"place": [{"part": "hub", "pos": [0,106,16], "rot": [90,0,0]}],
+     "fix": [{"screw": [0,112,22], "dir": [0,1,0]}], "view": [35, 15]},
+    {"place": [{"part": "sail1", "pos": [0,106,29], "rot": [0,0,0]}, {"part": "sail2", "pos": [0,106,29], "rot": [0,0,90]},
+               {"part": "sail3", "pos": [0,106,29], "rot": [0,0,180]}, {"part": "sail4", "pos": [0,106,29], "rot": [0,0,270]}],
+     "fix": [{"screw": [0,106,30], "dir": [0,0,1]}], "view": [20, 10]}
+  ],
+  "motion": [
+    {"type": "spin", "parts": ["hub", "sail1", "sail2", "sail3", "sail4"], "pivot": [0,106,0], "axis": [0,0,1], "speed": 60}
+  ]
+}
