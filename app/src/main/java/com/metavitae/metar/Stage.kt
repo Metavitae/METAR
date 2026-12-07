@@ -441,7 +441,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         photoThumb = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, android.graphics.Matrix().apply { postRotate(90f) }, true)
         a.buzz(20)
         seekSince = SystemClock.uptimeMillis(); seekGaveUp = false
-        enter(Phase.SEEK)
+        seen.clear(); enter(Phase.SEEK)
     }
     private fun failPhoto(why: String) {
         a.diary("photo failed: $why")
@@ -454,8 +454,16 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         drainTaps()
         for (img in f.getUpdatedTrackables(AugmentedImage::class.java)) {
             if (img.trackingState == TrackingState.TRACKING && img.trackingMethod == AugmentedImage.TrackingMethod.FULL_TRACKING) {
-                val an = runCatching { img.createAnchor(img.centerPose) }.getOrNull() ?: continue
-                a.diary("found your spot after %.1f s: picture %.0f×%.0f mm on the table; the kit is anchored to it".format((now - seekSince) / 1000f, img.extentX * 1000, img.extentZ * 1000))
+                // Google AR's guess of where a small photo lies wobbles by centimetres; average ~half a second of guesses,
+                // then pin the kit to the room itself (steady), not to the photo
+                val p = img.centerPose; seen.add(floatArrayOf(p.tx(), p.ty(), p.tz()))
+                if (seen.size < SEEN_FRAMES) continue
+                val m = FloatArray(3); for (q in seen) for (i in 0..2) m[i] += q[i] / seen.size
+                var spread = 0f; for (q in seen) spread = max(spread, sqrt((q[0] - m[0]) * (q[0] - m[0]) + (q[1] - m[1]) * (q[1] - m[1]) + (q[2] - m[2]) * (q[2] - m[2])))
+                seen.clear()
+                val s = session ?: return
+                val an = runCatching { s.createAnchor(com.google.ar.core.Pose.makeTranslation(m[0], m[1], m[2])) }.getOrNull() ?: continue
+                a.diary("found your spot after %.1f s: picture %.0f×%.0f mm on the table; guesses spread %.1f cm; kit pinned to the room there".format((now - seekSince) / 1000f, img.extentX * 1000, img.extentZ * 1000, spread * 100f))
                 pin(an, cam); a.buzz(25)
                 enter(Phase.SIZE); return
             }
@@ -479,6 +487,8 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
             enter(Phase.SIZE); return
         }
     }
+    private val seen = ArrayList<FloatArray>()
+    private val SEEN_FRAMES = 15
     private fun pin(an: Anchor, cam: com.google.ar.core.Camera) {
         anchor?.detach(); anchor = an
         val p = an.pose; val c = cam.pose
