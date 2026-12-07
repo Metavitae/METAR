@@ -616,6 +616,8 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         it.state = 2; it.t = 0f; it.spot = near.part
         System.arraycopy(it.pos, 0, it.fromPos, 0, 3); System.arraycopy(it.q, 0, it.fromQ, 0, 4)
         System.arraycopy(near.pos, 0, it.toPos, 0, 3); System.arraycopy(qFromMat(Mat4.euler(near.rot)), 0, it.toQ, 0, 4)
+        // a part that is pressed home stops short, where the player's press will start
+        bp.tabs[near.part]?.slide?.let { sl -> for (i in 0..2) it.toPos[i] -= sl[i] }
         if (held === it) held = null
     }
 
@@ -666,7 +668,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         } else stepDoneAt = 0L
     }
 
-    private fun fixName(i: Int): String = when (val f = run.step?.fixes?.getOrNull(i)) { is Fix.Screw -> "screw ${i + 1}"; is Fix.Tab -> "tab on ${f.part}"; else -> "fix $i" }
+    private fun fixName(i: Int): String = when (val f = run.step?.fixes?.getOrNull(i)) { is Fix.Screw -> "screw ${i + 1}"; is Fix.Tab -> (if (f.slide != null) "press on " else "tab on ") + f.part; else -> "fix $i" }
 
     // ---------------------------------------------------------------- laying the step's parts on the table, in front of the model
     private fun layoutTable() {

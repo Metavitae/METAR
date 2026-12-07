@@ -25,8 +25,19 @@ class Finish(val type: String, val dir: FloatArray?, val circular: Boolean, val 
 
 class Hole(val id: String, val at: FloatArray, val dir: FloatArray, val fits: String)
 
-class Piece(val id: String, val name: Text, val shape: Shape, val material: String, val thickness: Float, val finish: Finish, val holes: List<Hole>) {
+/**
+ * A joining feature cut or moulded into a part, the way real model kits hold together without bolts:
+ * tab (w × t) into a slot (len × w); peg (d) pressed into a socket (d); notch (w) for slot-together crossings.
+ */
+class Feature(val id: String, val kind: String, val at: FloatArray, val w: Float, val t: Float, val len: Float, val d: Float)
+
+/** a self-holding joint: kind slot (tab → slot), peg (peg → socket), cross (notch ↔ notch), slide (part's notch over another sheet) */
+class Joint(val kind: String, val a: String, val b: String)
+
+class Piece(val id: String, val name: Text, val shape: Shape, val material: String, val thickness: Float, val finish: Finish, val holes: List<Hole>,
+            val features: List<Feature> = emptyList()) {
     fun hole(id: String) = holes.firstOrNull { it.id == id }
+    fun feature(id: String) = features.firstOrNull { it.id == id }
 }
 class Placement(val part: String, val pos: FloatArray, val rot: FloatArray)
 
@@ -34,10 +45,14 @@ sealed class Fix {
     /** a screw or pin from the catalogue, through holes[0] (where its head sits) and on into the others; press and hold to drive it home */
     class Screw(val fastener: String, val holes: List<String>, val pos: FloatArray, val dir: FloatArray) : Fix()
     /** a tab on a part that folds about a hinge into a slot; press and hold to fold */
-    class Tab(val part: String, val into: String?, val hinge: FloatArray, val axis: FloatArray, val angle: Float) : Fix()
+    class Tab(val part: String, val into: String?, val hinge: FloatArray, val axis: FloatArray, val angle: Float,
+              /** set = a push instead of a fold: the part starts this far back (mm) and the player presses it home */
+              val slide: FloatArray? = null, val joint: Joint? = null) : Fix()
 }
 
-class Step(val place: List<Placement>, val fixes: List<Fix>, val viewYaw: Float, val viewPitch: Float)
+class Step(val place: List<Placement>, val fixes: List<Fix>, val viewYaw: Float, val viewPitch: Float,
+           /** joints that hold by themselves the moment the part is in (snap, slot-together, press-fit pegs) */
+           val joints: List<Joint> = emptyList())
 class Motion(val type: String, val parts: List<String>, val pivot: FloatArray, val axis: FloatArray, val speed: Float, val angle: Float, val period: Float)
 
 class Blueprint(
@@ -51,6 +66,35 @@ class Blueprint(
 
     /** the bill of hardware for the maker booklet: catalogue item -> count */
     fun hardwareList(): Map<String, Int> = steps.flatMap { it.fixes }.filterIsInstance<Fix.Screw>().groupingBy { it.fastener }.eachCount()
+
+    /** every joint in the kit, self-holding or pressed home */
+    fun joints(): List<Pair<Int, Joint>> = steps.withIndex().flatMap { (i, s) -> s.joints.map { i to it } + s.fixes.mapNotNull { (it as? Fix.Tab)?.joint?.let { j -> i to j } } }
+
+    /** does this joint really hold? null = yes, else why not (real clearances: laser kerf ~0.1, print tolerance ~0.2) */
+    fun fit(j: Joint): String? {
+        fun feat(ref: String): Feature? { val (p, f) = ref.split(".").let { it[0] to it.getOrElse(1) { "" } }; return byId[p]?.feature(f) }
+        val a = feat(j.a); val b = feat(j.b)
+        return when (j.kind) {
+            "slot" -> if (a == null || b == null) "missing feature" else {
+                val gl = b.len - a.w; val gw = b.w - a.t
+                when { a.kind != "tab" || b.kind != "slot" -> "slot joint needs a tab and a slot"; gl < 0.1f || gl > 0.6f -> "tab ${a.w} mm in slot ${b.len} mm: gap %.2f".format(gl); gw < 0.1f || gw > 0.5f -> "tab ${a.t} mm thick in slot ${b.w} mm: gap %.2f".format(gw); else -> null }
+            }
+            "peg" -> if (a == null || b == null) "missing feature" else {
+                val g = b.d - a.d
+                when { a.kind != "peg" || b.kind != "socket" -> "peg joint needs a peg and a socket"; g < -0.05f || g > 0.15f -> "peg ${a.d} mm in socket ${b.d} mm: %.2f is not a press fit".format(g); else -> null }
+            }
+            "cross" -> if (a == null || b == null) "missing feature" else {
+                val ta = byId[j.a.substringBefore(".")]?.thickness ?: 0f; val tb = byId[j.b.substringBefore(".")]?.thickness ?: 0f
+                val g1 = a.w - tb; val g2 = b.w - ta
+                when { a.kind != "notch" || b.kind != "notch" -> "cross joint needs two notches"; g1 < 0.1f || g1 > 0.5f || g2 < 0.1f || g2 > 0.5f -> "notches ${a.w}/${b.w} mm vs sheets $tb/$ta mm"; else -> null }
+            }
+            "slide" -> {
+                val tb = byId[j.b.substringBefore(".")]?.thickness ?: 0f
+                if (a == null) "missing feature" else if (a.w - tb < 0.1f || a.w - tb > 0.5f) "notch ${a.w} mm over a $tb mm sheet" else null
+            }
+            else -> "unknown joint ${j.kind}"
+        }
+    }
 
     /** problems a kit writer should fix; empty = the kit is sound */
     fun check(): List<String> {
@@ -92,6 +136,20 @@ class Blueprint(
                 }
             }
         }
+        // self-holding joints: they must really fit, and every joining feature is used exactly once
+        val featUsed = HashMap<String, Int>()
+        for ((i, j) in joints()) {
+            fit(j)?.let { out += "step ${i + 1}: ${j.kind} ${j.a} → ${j.b}: $it" }
+            for (r in listOf(j.a, j.b)) {
+                val pid = r.substringBefore("."); joined += pid
+                if (pid !in byId) out += "step ${i + 1}: joint names unknown part $pid"
+                else if ((stepOf[pid] ?: 99) > i) out += "step ${i + 1}: joint uses $pid before it is placed"
+                if ("." in r) featUsed[r] = (featUsed[r] ?: 0) + 1
+            }
+        }
+        for (p in pieces) for (ft in p.features) { val n = featUsed["${p.id}.${ft.id}"] ?: 0; if (n != 1) out += "feature ${p.id}.${ft.id} is used by $n joints" }
+        val screws = steps.flatMap { it.fixes }.filterIsInstance<Fix.Screw>().count { hardware.items[it.fastener]?.type == "screw" }
+        if (screws > 0) out += "$screws screws: real models hold by their joints; fasteners only where something turns (pins)"
         for (p in pieces) for (h in p.holes) { val n = used["${p.id}.${h.id}"] ?: 0; if (n != 1) out += "hole ${p.id}.${h.id} is used by $n fasteners" }
         for (p in pieces.drop(1)) if (p.id !in joined) out += "part ${p.id} is not joined to anything"
         for (m in motions) for (id in m.parts) if (id !in byId) out += "motion moves unknown part $id"
@@ -113,10 +171,13 @@ class Blueprint(
                 val finish = Finish((fin["type"] as? String) ?: "", (fin["dir"] as? List<Double>)?.let { d -> v3(d) }, fin["circular"] == true,
                     v3(fin["axis"], floatArrayOf(0f, 0f, 1f)), fin["pattern"] as? String, colour(fin["colour"]), colour(fin["second"]))
                 val holes = ((it["holes"] as? List<Map<String, Any?>>) ?: emptyList()).map { h -> Hole(h["id"] as String, v3(h["at"]), v3(h["dir"], floatArrayOf(0f, 1f, 0f)), h["fits"] as String) }
+                fun d(m: Map<String, Any?>, k: String) = ((m[k] as? Double) ?: 0.0).toFloat()
+                val feats = ((it["features"] as? List<Map<String, Any?>>) ?: emptyList()).map { ft -> Feature(ft["id"] as String, ft["kind"] as String, v3(ft["at"]), d(ft, "w"), d(ft, "t"), d(ft, "len"), d(ft, "d")) }
                 Piece(it["id"] as String, txt(it["name"]), shapes[sk] ?: error("unknown shape $sk"), (it["material"] as? String) ?: "",
-                    ((it["thickness"] as? Double) ?: 0.0).toFloat(), finish, holes)
+                    ((it["thickness"] as? Double) ?: 0.0).toFloat(), finish, holes, feats)
             }
             val byId = pieces.associateBy { it.id }
+            fun joint(o: Any?): Joint? = (o as? Map<String, Any?>)?.let { Joint(it["kind"] as String, it["a"] as String, it["b"] as String) }
             val rawSteps = j["steps"] as List<Map<String, Any?>>
             val placements = rawSteps.flatMap { s -> (s["place"] as List<Map<String, Any?>>).map { Placement(it["part"] as String, v3(it["pos"]), v3(it["rot"])) } }.associateBy { it.part }
             val steps = rawSteps.map { s ->
@@ -134,10 +195,12 @@ class Blueprint(
                             p to d
                         } else floatArrayOf(0f, 0f, 0f) to floatArrayOf(0f, 1f, 0f)
                         Fix.Screw(f["fastener"] as String, holes, pos, dir)
-                    } else Fix.Tab(f["tab"] as String, f["into"] as? String, v3(f["hinge"]), v3(f["axis"], floatArrayOf(1f, 0f, 0f)), ((f["angle"] as? Double) ?: 90.0).toFloat())
+                    } else if (f["push"] != null) Fix.Tab(f["push"] as String, null, floatArrayOf(0f, 0f, 0f), floatArrayOf(0f, 1f, 0f), 0f, v3(f["slide"]), joint(f["joint"]))
+                    else Fix.Tab(f["tab"] as String, f["into"] as? String, v3(f["hinge"]), v3(f["axis"], floatArrayOf(1f, 0f, 0f)), ((f["angle"] as? Double) ?: 90.0).toFloat(), null, joint(f["joint"]))
                 }
+                val joints = ((s["joints"] as? List<Any?>) ?: emptyList()).mapNotNull { joint(it) }
                 val view = (s["view"] as? List<Double>) ?: listOf(30.0, 30.0)
-                Step(place, fixes, view[0].toFloat(), view[1].toFloat())
+                Step(place, fixes, view[0].toFloat(), view[1].toFloat(), joints)
             }
             val motions = ((j["motion"] as? List<Map<String, Any?>>) ?: emptyList()).map {
                 Motion(it["type"] as String, it["parts"] as List<String>, v3(it["pivot"]), v3(it["axis"], floatArrayOf(0f, 1f, 0f)),
@@ -215,6 +278,7 @@ object Mat4 {
     /** where a placed part sits in model space: its own pose, then (if folding) the fold */
     fun placed(p: Placement, tab: Fix.Tab? = null, fold: Float = 1f): FloatArray {
         val m = mul(translate(p.pos[0], p.pos[1], p.pos[2]), euler(p.rot))
+        if (tab?.slide != null) { val k = 1f - fold; return if (k == 0f) m else mul(translate(-tab.slide[0] * k, -tab.slide[1] * k, -tab.slide[2] * k), m) }
         return if (tab == null || fold == 0f) m else mul(about(tab.hinge, tab.axis, tab.angle * fold), m)
     }
 }

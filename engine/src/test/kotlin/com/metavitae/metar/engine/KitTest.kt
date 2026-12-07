@@ -12,7 +12,7 @@ class KitTest {
     private fun kit(id: String) = Blueprint.parse(javaClass.classLoader.getResource("kits/$id.json")!!.readText(), hw)
 
     @Test fun kitsAreSound() {
-        val counts = mapOf("windmill" to 8, "ladybug" to 10, "lighthouse" to 12)
+        val counts = mapOf("windmill" to 12, "ladybug" to 10, "lighthouse" to 12)
         for (id in ids) {
             val bp = kit(id)
             assertEquals(id, bp.id)
@@ -65,7 +65,7 @@ class KitTest {
 
     @Test fun twinPartsFitEachOthersSpots() {
         val run = KitRun(kit("windmill"))
-        repeat(3) { for (p in run.loose()) run.place(run.spotsFor(p).first().part); for (f in run.openFixes()) run.fix(f); run.advance() }
+        repeat(4) { for (p in run.loose()) run.place(run.spotsFor(p).first().part); for (f in run.openFixes()) run.fix(f); run.advance() }
         assertEquals(4, run.spotsFor("sail3").size)
         assertTrue(run.place("sail1"))
         assertEquals(3, run.spotsFor("sail3").size)
@@ -74,11 +74,11 @@ class KitTest {
     }
 
     @Test fun aBuildCanBeResumed() {
-        val bp = kit("ladybug"); val a = KitRun(bp)
-        for (p in a.loose()) a.place(p); a.fix(0)
+        val bp = kit("lighthouse"); val a = KitRun(bp)
+        for (p in a.loose()) a.place(p)
         val b = KitRun(bp); b.load(a.save())
         assertEquals(a.save(), b.save())
-        assertEquals(listOf(1, 2), b.openFixes())
+        assertEquals(listOf(0), b.openFixes())
     }
 
     @Test fun rotationsAreTheRightWayRound() {
@@ -121,6 +121,15 @@ class KitTest {
         assertEquals(2.4f, hw.holeDiameter("M2")!!, 1e-4f)
         assertEquals(2.2f, hw.holeDiameter("M2", "close")!!, 1e-4f)
         assertEquals(3.6f, hw.holeDiameter("M3", "loose")!!, 1e-4f)
-        assertEquals(mapOf("M2x6-ISO1207" to 2, "M2x30-ISO1207" to 1, "pin1.5x16-ISO2341" to 1, "M2x4-ISO1207" to 4), kit("windmill").hardwareList())
+        assertEquals(mapOf("pin1.5x16-ISO2341" to 1), kit("windmill").hardwareList())
+    }
+
+    @Test fun jointsReallyHold() {
+        val bp = kit("windmill")
+        assertEquals(null, bp.fit(Joint("slot", "finA.t1", "base.s1")))
+        // a tab wider than its slot must be caught
+        val tight = Blueprint.parse(javaClass.classLoader.getResource("kits/windmill.json")!!.readText().replace("\"len\": 6.3", "\"len\": 5.9"), hw)
+        assertTrue(tight.check().any { "slot" in it })
+        for (id in ids) println("$id joints: " + kit(id).joints().groupingBy { it.second.kind }.eachCount())
     }
 }

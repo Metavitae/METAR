@@ -37,9 +37,13 @@ object Words {
     val switchOn get() = t("On", "Encendido")
     val switchOff get() = t("Off", "Apagado")
     val place get() = t("Place", "Coloca")
-    fun screws(n: Int) = t(if (n == 1) "Tighten the screw: press and hold" else "Tighten $n screws: press and hold each",
-        if (n == 1) "Aprieta el tornillo: mantén pulsado" else "Aprieta $n tornillos: mantén pulsado cada uno")
-    fun tabs(n: Int) = t(if (n == 1) "Fold the tab: press and hold" else "Fold $n tabs: press and hold each",
+    fun screws(n: Int) = t(if (n == 1) "Push the pin home: press and hold" else "Push $n pins home: press and hold each",
+        if (n == 1) "Mete el pasador: mantén pulsado" else "Mete $n pasadores: mantén pulsado cada uno")
+    fun presses(n: Int) = t(if (n == 1) "Press the part home: hold the glowing part" else "Press $n parts home: hold each glowing part",
+        if (n == 1) "Encaja la pieza: mantén pulsada la pieza que brilla" else "Encaja $n piezas: mantén pulsada cada pieza que brilla")
+    fun snaps(n: Int) = t(if (n == 1) "1 joint slots together by itself" else "$n joints slot together by themselves",
+        if (n == 1) "1 unión encaja sola" else "$n uniones encajan solas")
+    fun tabs(n: Int) = t(if (n == 1) "Fold or twist the tab: hold the glowing part" else "Fold $n tabs: hold each glowing part",
         if (n == 1) "Dobla la pestaña: mantén pulsado" else "Dobla $n pestañas: mantén pulsado cada una")
     val noAr get() = t("METAR needs Google Play Services for AR on this phone.", "METAR necesita los Servicios de Google Play para RA en este teléfono.")
     val needCamera get() = t("METAR needs the camera to show your table.", "METAR necesita la cámara para mostrar tu mesa.")

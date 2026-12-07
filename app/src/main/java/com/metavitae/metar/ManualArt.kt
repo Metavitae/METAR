@@ -121,8 +121,9 @@ object ManualArt {
         c.drawText(Words.stepOf(stepIndex + 1, bp.steps.size), 40f, 62f, title)
         val names = step.place.groupBy { bp.byId.getValue(it.part).name.of(lang) }.map { (n, l) -> if (l.size > 1) "${l.size} × $n" else n }
         c.drawText(Words.place + ": " + names.joinToString(", "), 40f, H - 52f, small)
-        val screws = step.fixes.count { it is Fix.Screw }; val tabs = step.fixes.count { it is Fix.Tab }
-        val fixLine = listOfNotNull(if (screws > 0) Words.screws(screws) else null, if (tabs > 0) Words.tabs(tabs) else null).joinToString(" · ")
+        val screws = step.fixes.count { it is Fix.Screw }; val tabs = step.fixes.count { it is Fix.Tab && it.slide == null }; val presses = step.fixes.count { it is Fix.Tab && it.slide != null }
+        val fixLine = listOfNotNull(if (step.joints.isNotEmpty()) Words.snaps(step.joints.size) else null, if (presses > 0) Words.presses(presses) else null,
+            if (tabs > 0) Words.tabs(tabs) else null, if (screws > 0) Words.screws(screws) else null).joinToString(" · ")
         if (fixLine.isNotEmpty()) c.drawText(fixLine, 40f, H - 14f, small)
         Words.lang = lastLang
         return bmp
