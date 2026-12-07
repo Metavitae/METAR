@@ -19,6 +19,12 @@ jobs:
         with: { gradle-version: "8.14.3" }
       - name: Kit file checks (no phone needed)
         run: gradle :engine:test --no-daemon
+      - name: Model previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: previews
+          path: engine/build/previews
       - name: Build APK
         run: gradle :app:assembleDebug --no-daemon
       # one GitHub Release per build (the account's artifact storage is shared by all projects)
