@@ -22,6 +22,8 @@ class MainActivity : Activity() {
         super.onCreate(b)
         window.statusBarColor = Look.INK
         Diary.write(this, "app opened (METAR ${BuildConfig.VERSION_NAME})")
+        // "Kithe presents METAR" plays at every start (not when Android rebuilds the screen)
+        if (b == null) { startActivity(android.content.Intent(this, IntroActivity::class.java)); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }
     }
     override fun onResume() {
         super.onResume()

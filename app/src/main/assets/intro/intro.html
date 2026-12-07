@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Kithe presents METAR</title>
+<style>
+html,body{margin:0;height:100%;background:#15120F;overflow:hidden;font-family:serif;-webkit-user-select:none;user-select:none}
+canvas{display:block}
+.t{position:absolute;left:0;right:0;text-align:center;color:#EFE3C8;opacity:0;pointer-events:none;will-change:opacity,transform}
+#presents{font:500 15px/1 sans-serif;letter-spacing:.42em;color:#D9B26A}
+#name{font:400 54px/1 serif;letter-spacing:.24em;padding-left:.24em}
+#tag{font:italic 16px/1 serif;letter-spacing:.06em;color:#C9B892}
+#veil{position:absolute;inset:0;background:#15120F;opacity:0;pointer-events:none}
+</style></head>
+<body>
+<div id="presents" class="t">KITHE PRESENTS</div>
+<div id="name" class="t">METAR</div>
+<div id="tag" class="t">Metal models in AR</div>
+<div id="veil"></div>
+<script src="three.min.js"></script>
+<script>
+/*
+ * "Kithe presents METAR", concept "Snapped from the fret" (founder's pick, 2026-12-07).
+ * METAR's world: fine metal model kits, parts laser-cut into a sheet and held by tiny tabs.
+ * Kithe's K lies cut into a brushed brass fret, held by six tabs. The tabs snap one by one (a harp pluck each),
+ * the K lifts out, stands up on its bend line and takes its own colours. KITHE PRESENTS. Then METAR's own logo
+ * assembles: a brass gear rolls in and a slotted screw drives home through it. METAR, "Metal models in AR".
+ * Music: original, for real recorded instruments (cello, string section, harp, horn, clarinet, timpani; CC0 VSCO-2-CE,
+ * LICENSES-sounds.md). In the app window.Kithe plays the notes; ?at=<s> freezes a moment (checks); ?es=1 Spanish.
+ */
+const Q = new URLSearchParams(location.search);
+const ES = Q.get('es') === '1', CALM = Q.get('calm') === '1', AT = Q.get('at');
+const K_ = window.Kithe || { note(){}, note2(){}, skip(){}, stats(){}, done(){} };
+const END = 14.6;
+if (ES) { document.getElementById('presents').textContent = 'KITHE PRESENTA'; document.getElementById('tag').textContent = 'Modelos de metal en RA'; }
+
+const V3 = THREE.Vector3;
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.2;
+renderer.setClearColor('#15120F');
+document.body.insertBefore(renderer.domElement, document.body.firstChild);
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog('#15120F', 14, 34);
+const cam = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.05, 60);
+const HT = Math.tan(THREE.MathUtils.degToRad(21)) * Math.min(1, innerWidth / innerHeight);   // tan of half the narrower view angle
+
+/* a small photo studio for the metal to reflect: dark room, two soft boxes, a warm floor bounce */
+{
+  const env = new THREE.Scene();
+  env.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.MeshBasicMaterial({ color: '#3a3128', side: THREE.BackSide })));
+  const box = (w, h, x, y, z, c) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); env.add(m); };
+  box(9, 3.5, 0, 6, 3, '#b9ad98'); box(3, 3, 6, 1, 4, '#8a7350'); box(2.5, 5, -6, 2, -1, '#cfe0ff'); box(8, 1.2, 0, -5, 4, '#5a4026'); box(3, 3, 5, 3, -4, '#ffd9a0');
+  const pm = new THREE.PMREMGenerator(renderer);
+  scene.environment = pm.fromScene(env, 0.02).texture;
+}
+const key = new THREE.DirectionalLight('#fff1dd', 1.1); key.position.set(2.5, 5, 3); scene.add(key);
+scene.add(new THREE.HemisphereLight('#efe6d8', '#20180f', 0.25));
+
+const sm = (a, b, t) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))); return x * x * (3 - 2 * x); };
+const lerp = (a, b, u) => a + (b - a) * u;
+
+/* brushed brass: fine straight grain, as on the kits' sheets */
+function grain(w, h, streak) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
+  x.fillStyle = '#b8b8b8'; x.fillRect(0, 0, w, h);
+  let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 2600; i++) { const v = 150 + r() * 90; x.fillStyle = `rgb(${v},${v},${v})`; x.globalAlpha = 0.35; x.fillRect(r() * w, r() * h, streak * (0.3 + r()), 1); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+const brassGrain = grain(512, 512, 260);
+const BRASS = () => new THREE.MeshStandardMaterial({ color: '#d4ac62', metalness: 1, roughness: 0.34, roughnessMap: brassGrain });
+
+/* ================= the fret: a brushed brass sheet, the K cut into it ================= */
+const SH_T = 0.03;
+const fret = new THREE.Group(); scene.add(fret);
+{
+  const s = new THREE.Shape(); const W = 1.65, D = 1.25, r = 0.08;
+  s.moveTo(-W + r, -D); s.lineTo(W - r, -D); s.quadraticCurveTo(W, -D, W, -D + r); s.lineTo(W, D - r); s.quadraticCurveTo(W, D, W - r, D);
+  s.lineTo(-W + r, D); s.quadraticCurveTo(-W, D, -W, D - r); s.lineTo(-W, -D + r); s.quadraticCurveTo(-W, -D, -W + r, -D);
+  for (const [hx, hz] of [[-1.5, -1.1], [1.5, -1.1], [-1.5, 1.1], [1.5, 1.1]]) { const h = new THREE.Path(); h.absarc(hx, hz, 0.035, 0, Math.PI * 2, true); s.holes.push(h); }
+  const g = new THREE.ExtrudeGeometry(s, { depth: SH_T, bevelEnabled: true, bevelSize: 0.006, bevelThickness: 0.004, bevelSegments: 2, curveSegments: 10 });
+  g.rotateX(Math.PI / 2); g.translate(0, SH_T, 0);
+  const m = new THREE.Mesh(g, BRASS()); fret.add(m);
+  // the fret's etched part number, as on a real kit
+  const c = document.createElement('canvas'); c.width = 512; c.height = 64; const x = c.getContext('2d');
+  x.fillStyle = 'rgba(60,40,15,0.85)'; x.font = '30px monospace'; x.fillText('METAR · FRET K-01 · 0.3 mm', 8, 42);
+  const lab = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.15), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  lab.rotation.x = -Math.PI / 2; lab.position.set(-0.85, SH_T + 0.002, 1.08); fret.add(lab);
+}
+
+/* ================= Kithe's K (the four logo shapes, its own colours) ================= */
+const KS = 200, KCX = 512, KCY = 511.5, kx = v => (v - KCX) / KS, ky = v => (KCY - v) / KS;
+function slab(x0, y0, x1, y1, c) { const s = new THREE.Shape(); s.moveTo(x0 + c.tl, y1); s.lineTo(x1 - c.tr, y1); if (c.tr) s.quadraticCurveTo(x1, y1, x1, y1 - c.tr);
+  s.lineTo(x1, y0 + c.br); if (c.br) s.quadraticCurveTo(x1, y0, x1 - c.br, y0); s.lineTo(x0 + c.bl, y0); if (c.bl) s.quadraticCurveTo(x0, y0, x0, y0 + c.bl);
+  s.lineTo(x0, y1 - c.tl); if (c.tl) s.quadraticCurveTo(x0, y1, x0 + c.tl, y1); return s; }
+function leaf(tip, corner, c1, c2) { const s = new THREE.Shape(); s.moveTo(tip[0], tip[1]); s.quadraticCurveTo(c1[0], c1[1], corner[0], corner[1]); s.quadraticCurveTo(c2[0], c2[1], tip[0], tip[1]); return s; }
+const KL = kx(360), KM = kx(468), KT = ky(363), KB = ky(660), KP = kx(668), rr = 70 / KS, rb = 55 / KS, rs = 8 / KS;
+const KPARTS = [
+  [slab(KL, 0, KM, KT, { tl: rs, tr: rr, br: 0, bl: 0 }), '#2c8b9c'],
+  [slab(KL, KB, KM, 0, { tl: 0, tr: 0, br: rr, bl: rb }), '#1b5c7d'],
+  [leaf([KM, 0], [KP, KT], [KP, 0], [KM, KT]), '#35b77e'],
+  [leaf([KM, 0], [KP, KB], [KP, 0], [KM, KB]), '#2c8f73'],
+];
+const KCXW = -(KL + KP) / 2;          // centre the K left-right
+const KH = KT - KB;                    // its height
+// hinge on the K's bottom edge; flat, the K lies in the sheet with its top pointing away from the camera
+const hinge = new THREE.Group(); hinge.position.set(0, 0.004, KH / 2); scene.add(hinge);
+const kFlat = new THREE.Group(); kFlat.rotation.x = -Math.PI / 2; hinge.add(kFlat);
+const kMeshes = [];
+KPARTS.forEach(([shape, col]) => {
+  const g = new THREE.ExtrudeGeometry(shape, { depth: 0.14, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.006, bevelSegments: 2, curveSegments: 28 });
+  g.translate(KCXW, -KB, 0);
+  const m = new THREE.Mesh(g, BRASS()); m.userData.col = new THREE.Color(col); kFlat.add(m); kMeshes.push(m);
+});
+const BRASS_C = new THREE.Color('#d4ac62');
+// the empty cut left in the fret once the K lifts out
+const hole = new THREE.Group(); hole.rotation.x = -Math.PI / 2; hole.position.set(0, SH_T + 0.0015, KH / 2); hole.visible = false; scene.add(hole);
+KPARTS.forEach(([shape]) => { const g = new THREE.ShapeGeometry(shape, 28); g.translate(KCXW, -KB, 0); hole.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#0b0907' }))); });
+// the laser kerf around every part (a dark hairline)
+const kerf = new THREE.Group(); kerf.rotation.x = -Math.PI / 2; kerf.position.set(0, SH_T + 0.002, KH / 2); scene.add(kerf);
+KPARTS.forEach(([shape]) => { const pts = shape.getPoints(40).map(p => new V3(p.x + KCXW, p.y - KB, 0)); pts.push(pts[0].clone());
+  kerf.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#2a1d0c' }))); });
+
+/* six tabs hold the K in the fret: tiny brass bridges across the kerf */
+const TABS = [[KL, KT * 0.55], [KL, KB * 0.55], [KM + (KP - KM) * 0.62, KT * 0.78], [KM + (KP - KM) * 0.62, KB * 0.78], [(KL + KM) / 2, KT], [(KL + KM) / 2, KB]];
+const tabs = TABS.map(([x, y], i) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.012, 0.035), BRASS());
+  const p = new V3(x + KCXW, SH_T + 0.006, KH / 2 - (y - KB)); m.position.copy(p);
+  // turn the tab across the kerf: side tabs run left-right, top/bottom tabs front-back
+  if (i >= 4) m.rotation.y = Math.PI / 2;
+  scene.add(m);
+  return { m, p, at: 3.0 + i * 0.45, v: new V3((x > 0 ? 1 : -1) * (0.5 + 0.2 * i % 3), 1.6 + 0.15 * i, (y > 0 ? -0.4 : 0.4)), spin: new V3(9 + i, 5 - i, 7) };
+});
+// a glint where each tab breaks
+const glintTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,248,225,1)'); g.addColorStop(0.25, 'rgba(255,225,160,0.55)'); g.addColorStop(1, 'rgba(255,200,120,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64); x.fillStyle = 'rgba(255,250,235,0.9)'; x.fillRect(31, 2, 2, 60); x.fillRect(2, 31, 60, 2); return new THREE.CanvasTexture(c); })();
+const glints = tabs.map(t => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+  s.position.copy(t.p).add(new V3(0, 0.02, 0)); s.scale.setScalar(0.22); scene.add(s); return s; });
+
+/* ================= METAR's own logo: a brass gear and a slotted screw ================= */
+const logo = new THREE.Group(); logo.position.set(0, 0.35, 0.35); scene.add(logo);
+const GR = 0.42, TEETH = 14;
+const gear = (() => {
+  const s = new THREE.Shape();
+  for (let i = 0; i < TEETH; i++) {
+    const a0 = (i / TEETH) * Math.PI * 2, st = Math.PI * 2 / TEETH;
+    const pts = [[GR - 0.06, a0], [GR + 0.055, a0 + st * 0.18], [GR + 0.055, a0 + st * 0.45], [GR - 0.06, a0 + st * 0.63]];
+    pts.forEach(([r, a], j) => { const px = r * Math.cos(a), py = r * Math.sin(a); if (i === 0 && j === 0) s.moveTo(px, py); else s.lineTo(px, py); });
+    const a1 = a0 + st; s.absarc(0, 0, GR - 0.06, a0 + st * 0.63, a1, false);
+  }
+  const h = new THREE.Path(); h.absarc(0, 0, 0.085, 0, Math.PI * 2, true); s.holes.push(h);
+  for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2 + 0.3, w = new THREE.Path(); w.absarc(0.22 * Math.cos(a), 0.22 * Math.sin(a), 0.072, 0, Math.PI * 2, true); s.holes.push(w); }
+  const g = new THREE.ExtrudeGeometry(s, { depth: 0.07, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 2, curveSegments: 12 });
+  g.translate(0, 0, -0.035);
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#d9b064', metalness: 1, roughness: 0.28 })); logo.add(m); return m;
+})();
+const screw = (() => {
+  const g = new THREE.Group();
+  const steel = new THREE.MeshStandardMaterial({ color: '#c9ccd2', metalness: 1, roughness: 0.18 });
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.125, 0.075, 48), steel); head.rotation.x = Math.PI / 2; head.position.z = 0.0375; g.add(head);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.12, 48, 12, 0, Math.PI * 2, 0, 0.5), steel); dome.rotation.x = Math.PI / 2; dome.position.z = 0.04; dome.scale.set(1, 0.35, 1); g.add(dome);
+  const slot = new THREE.Mesh(new THREE.BoxGeometry(0.235, 0.032, 0.05), new THREE.MeshStandardMaterial({ color: '#0d0c0b', metalness: 0.2, roughness: 0.8 })); slot.position.z = 0.09; g.add(slot);
+  const shank = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.3, 24), steel); shank.rotation.x = Math.PI / 2; shank.position.z = -0.15; g.add(shank);
+  logo.add(g); return g;
+})();
+
+/* ================= the moment-by-moment picture ================= */
+// each view: a direction to look from, the point looked at, and how wide a stretch must fit across the screen
+const fit = (dir, look, width) => ({ p: look.clone().add(dir.clone().normalize().multiplyScalar(width / 2 / HT)), l: look });
+const camA = fit(new V3(0, 1.05, 1), new V3(0, 0, 0.05), 2.5);          // above the fret
+const camB = fit(new V3(0, 0.12, 1), new V3(0, 0.74, 0.75), 2.1);       // facing the standing K
+const camC = fit(new V3(0, 0.06, 1), new V3(0, 0.95, 0.3), 2.0);        // the K above, the gear and screw below
+const tmpP = new V3(), tmpL = new V3();
+const $ = id => document.getElementById(id); const el = { presents: $('presents'), name: $('name'), tag: $('tag'), veil: $('veil') };
+function place(div, wp, dy) { const v = wp.clone().project(cam); div.style.top = ((-v.y * 0.5 + 0.5) * innerHeight + dy) + 'px'; }
+
+function frame(t) {
+  // camera: a slow drift over the fret, then a glide round to face the K as it stands
+  const c1 = sm(5.6, 8.4, t);
+  const c2 = sm(9.4, 10.8, t);
+  tmpP.lerpVectors(camA.p, camB.p, c1).lerp(camC.p, c2); tmpL.lerpVectors(camA.l, camB.l, c1).lerp(camC.l, c2);
+  tmpP.x += 0.25 * Math.sin(t * 0.35) * (1 - c1);
+  cam.position.copy(tmpP); cam.lookAt(tmpL); cam.updateMatrixWorld();
+
+  // tabs snap and spring away
+  tabs.forEach((tb, i) => {
+    const u = t - tb.at;
+    if (u < 0) { tb.m.position.copy(tb.p); tb.m.rotation.set(0, i >= 4 ? Math.PI / 2 : 0, 0); tb.m.visible = true; }
+    else { tb.m.position.set(tb.p.x + tb.v.x * u, tb.p.y + tb.v.y * u - 4.2 * u * u, tb.p.z + tb.v.z * u); tb.m.rotation.set(tb.spin.x * u, tb.spin.y * u, tb.spin.z * u); tb.m.visible = u < 1.2; }
+    const g = u < 0 ? 0 : Math.max(0, 1 - u / 0.45);
+    glints[i].material.opacity = g; glints[i].scale.setScalar(0.12 + 0.3 * (1 - g) * (g > 0 ? 1 : 0) + 0.1 * g);
+  });
+
+  // the K lifts out, then stands up on its bend line, gaining its depth and its colours
+  const lift = sm(5.5, 6.1, t), stand = sm(6.0, 7.6, t), colour = sm(7.0, 8.4, t);
+  hinge.position.y = 0.004 + 0.07 * lift * (1 - stand) + 0.0 * stand;
+  hinge.position.z = KH / 2 + 0.02 * stand;
+  hinge.rotation.x = stand * Math.PI / 2 * (1 + 0.04 * Math.sin(Math.min(1, Math.max(0, (t - 7.6) / 0.6)) * Math.PI));   // a tiny settle
+  kFlat.scale.z = lerp(0.24, 1, sm(6.6, 7.8, t));
+  hole.visible = t > 5.5; kerf.visible = t < 5.6;
+  kMeshes.forEach(m => { m.material.color.copy(BRASS_C).lerp(m.userData.col, colour); m.material.metalness = lerp(1, 0.35, colour); m.material.roughness = lerp(0.34, 0.42, colour); });
+
+  // KITHE PRESENTS, then the K and the fret step back as METAR's logo assembles in front
+  const away = sm(9.4, 10.6, t);
+  hinge.position.y += 1.22 * away; hinge.scale.setScalar(1 - 0.5 * away); hinge.position.z -= 0.75 * away;
+  fret.position.y = -2.5 * away; hole.position.y = SH_T + 0.0015 - 2.5 * away; fret.visible = hole.visible = hole.visible && away < 0.98; fret.visible = away < 0.98;
+  tabs.forEach(tb => { if (away > 0.5) tb.m.visible = false; });
+
+  // the gear rolls in from the right; the screw drives home through it
+  const roll = sm(9.6, 11.0, t);
+  logo.visible = t > 9.5;
+  gear.position.x = lerp(2.6, 0, roll); gear.rotation.z = -gear.position.x / GR;
+  const drive = sm(10.9, 11.8, t);
+  screw.position.z = lerp(1.4, 0.04, drive); screw.rotation.z = -drive * Math.PI * 5;
+  screw.visible = t > 10.85;
+  logo.rotation.y = 0.18 * Math.sin((t - 11.8) * 0.9) * sm(11.8, 12.6, t);
+
+  // words
+  const p1 = sm(8.0, 8.9, t);
+  el.presents.style.opacity = p1;
+  place(el.presents, hinge.position.clone().add(new V3(0, -0.13, 0)).lerp(new V3(0, 0.97, 0.35), away), 0);
+  el.presents.style.transform = `translateY(${(1 - p1) * 8}px)`;
+  const n1 = sm(11.9, 12.7, t), g1 = sm(12.5, 13.3, t);
+  el.name.style.opacity = n1; el.name.style.transform = `translateY(${(1 - n1) * 10}px)`; place(el.name, new V3(0, 0.35 - GR - 0.12, 0.35), 0);
+  el.tag.style.opacity = g1; place(el.tag, new V3(0, 0.35 - GR - 0.12, 0.35), 64);
+  el.veil.style.opacity = sm(END - 0.6, END, t);
+
+  renderer.render(scene, cam);
+}
+
+/* ================= the music: original, real recorded instruments ================= */
+// D major, about 84 bpm. Cello and strings hold the room; each snapped tab is a harp pluck rising; the horn calls
+// as the K stands; a harp arpeggio on KITHE PRESENTS; the clarinet sings while the gear rolls; full chord as the screw seats.
+const SCORE = [
+  [0.15, 'cello', 38, 0.42], [0.2, 'strings', 62, 0.16], [1.6, 'strings', 66, 0.16], [1.7, 'cello', 45, 0.3],
+  [3.0, 'harp', 74, 0.5], [3.0, 'clar', 62, 0.2], [3.45, 'harp', 76, 0.5], [3.9, 'harp', 78, 0.52], [4.35, 'harp', 81, 0.52], [4.8, 'harp', 83, 0.54], [5.25, 'harp', 86, 0.56],
+  [5.7, 'strings', 69, 0.3], [5.75, 'strings', 62, 0.26], [5.8, 'cello', 50, 0.36],
+  [6.9, 'horn', 57, 0.36], [7.35, 'horn', 62, 0.4], [7.9, 'horn', 66, 0.34], [7.6, 'timp', 0, 0.22],
+  [8.0, 'harp', 50, 0.4], [8.12, 'harp', 57, 0.4], [8.24, 'harp', 62, 0.42], [8.36, 'harp', 66, 0.42], [8.48, 'harp', 69, 0.4], [8.05, 'strings', 62, 0.22], [8.05, 'strings', 69, 0.2], [8.05, 'cello', 38, 0.32],
+  [9.6, 'clar2', 71, 0.34, 330], [9.96, 'clar2', 69, 0.32, 330], [10.32, 'clar2', 66, 0.32, 330], [10.68, 'clar2', 69, 0.34, 300], [9.6, 'cello', 43, 0.34], [9.62, 'strings', 55, 0.2], [9.62, 'strings', 62, 0.18],
+  [11.0, 'clar2', 64, 0.32, 380], [11.4, 'clar2', 69, 0.36, 420], [11.0, 'cello', 45, 0.34], [11.02, 'strings', 64, 0.2], [11.02, 'strings', 73, 0.16],
+  [11.8, 'timp', 0, 0.55], [11.8, 'cello', 38, 0.5], [11.8, 'cello', 50, 0.34], [11.82, 'strings', 62, 0.3], [11.82, 'strings', 69, 0.3], [11.82, 'strings', 74, 0.26], [11.85, 'horn', 50, 0.34], [11.85, 'horn', 57, 0.3],
+  [11.8, 'clar', 66, 0.26],
+  [11.85, 'harp', 62, 0.36], [11.92, 'harp', 66, 0.36], [11.99, 'harp', 69, 0.38], [12.06, 'harp', 74, 0.38], [12.13, 'harp', 78, 0.4], [12.2, 'harp', 81, 0.4], [12.27, 'harp', 86, 0.42],
+  [13.3, 'harp', 86, 0.22], [13.3, 'harp', 74, 0.18],
+];
+let nextNote = 0;
+function music(t) {
+  while (nextNote < SCORE.length && SCORE[nextNote][0] <= t) {
+    const [, ins, midi, vol, ms] = SCORE[nextNote++];
+    if (ms) K_.note2(ins === 'clar2' ? 'clar' : ins, midi, vol, ms); else K_.note(ins, midi, vol);
+  }
+}
+
+/* ================= run ================= */
+let t0 = null, done = false, skipped = false, frames = 0;
+function end() { if (done) return; done = true; K_.stats(JSON.stringify({ frames, secs: +(performance.now() / 1000).toFixed(1), skipped })); K_.done(); }
+addEventListener('pointerdown', () => { if (done || skipped) return; skipped = true; K_.skip(); el.veil.style.transition = 'opacity .3s'; el.veil.style.opacity = 1; setTimeout(end, 320); });
+if (AT !== null) { frame(+AT); }
+else if (CALM) { frame(13.4); setTimeout(end, 1600); }
+else {
+  const loop = now => {
+    if (t0 === null) t0 = now;
+    const t = (now - t0) / 1000; frames++;
+    music(t); frame(t);
+    if (t >= END) { end(); return; }
+    if (!done) requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+</script>
+</body></html>
