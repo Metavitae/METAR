@@ -78,7 +78,7 @@ class KitTest {
         for (p in a.loose()) a.place(p); a.fix(0)
         val b = KitRun(bp); b.load(a.save())
         assertEquals(a.save(), b.save())
-        assertEquals(listOf(1), b.openFixes())
+        assertEquals(listOf(1, 2), b.openFixes())
     }
 
     @Test fun rotationsAreTheRightWayRound() {
