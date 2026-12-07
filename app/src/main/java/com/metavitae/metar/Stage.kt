@@ -36,6 +36,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+import kotlin.math.sin
 
 /**
  * The real table, the model and the hands.
@@ -72,7 +73,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
             uniform vec3 uCol; uniform float uA; uniform vec3 uEye; uniform float uGloss;
             uniform vec3 uLdir; uniform vec3 uLcol; uniform vec3 uAmb;
             uniform int uMode; uniform int uBrush; uniform vec3 uBDir; uniform vec3 uAxisW; uniform vec3 uAxisL; uniform vec3 uO;
-            uniform int uPattern; uniform vec3 uSecond; uniform float uMm;
+            uniform int uPattern; uniform vec3 uSecond; uniform float uMm; uniform float uGlow;
             vec3 studio(vec3 R){
                 vec3 e = mix(vec3(0.10, 0.09, 0.085), vec3(0.98, 0.95, 0.90), smoothstep(-0.3, 0.8, R.y));
                 e += vec3(1.25, 1.18, 1.05) * smoothstep(0.86, 0.97, dot(R, normalize(vec3(0.15, 1.0, 0.25))));
@@ -136,6 +137,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
                     c = studio(R) * (0.35 + fr) + vec3(1.0) * uLcol * pow(nh, 600.0) * 1.5;
                 }
                 float alpha = uMode == 2 ? clamp(uA + 0.45 * pow(1.0 - nv, 2.0), 0.0, 0.9) : uA;
+                c += vec3(1.0, 0.78, 0.35) * uGlow * 0.45;
                 gl_FragColor = vec4(c, alpha);
             }
         """
@@ -731,11 +733,20 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         val st = run.step ?: return -1
         var best = -1; var bd = w * 0.09f
         for (i in run.openFixes()) {
-            val p = when (val f = st.fixes[i]) { is Fix.Screw -> f.pos; is Fix.Tab -> tabCentre(f) }
-            val d = screenDist(p, x, y)
+            val d = when (val f = st.fixes[i]) {
+                is Fix.Screw -> screenDist(f.pos, x, y)
+                // a tab: touching anywhere on its part counts (a ring's centre is empty air)
+                is Fix.Tab -> tabPoints(f).minOf { screenDist(it, x, y) }
+            }
             if (d < bd) { bd = d; best = i }
         }
         return best
+    }
+    private val tabPts = HashMap<String, List<FloatArray>>()
+    private fun tabPoints(t: Fix.Tab): List<FloatArray> = tabPts.getOrPut(t.part) {
+        val pc = bp.byId.getValue(t.part); val m = Shapes.build(pc.shape, pc.thickness); val pm = Mat4.placed(bp.placementOf.getValue(t.part))
+        val n = m.size / 6; val step = max(1, n / 60)
+        (0 until n step step).map { Mat4.point(pm, m[it * 6], m[it * 6 + 1], m[it * 6 + 2]) }
     }
     private fun tabCentre(t: Fix.Tab): FloatArray {
         val c = centroids.getValue(bp.byId.getValue(t.part).shape.key)
@@ -790,7 +801,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
             val si = bp.stepOf[id] ?: continue
             if (!(si < curStep || id in run.placed || run.done)) continue
             val m = Mat4.mul(motionOf(id), Mat4.placed(bp.placementOf.getValue(id), bp.tabs[id], foldOf(id)))
-            if (bp.byId.getValue(id).material == "glass") glass += id to m else drawPart(id, m, 1f)
+            if (bp.byId.getValue(id).material == "crystal") glass += id to m else { glowNow = openTab(id); drawPart(id, m, 1f); glowNow = false }
         }
         // screws: earlier steps tight; this step's appear once all its parts are in
         for ((si, s) in bp.steps.withIndex()) {
@@ -814,6 +825,13 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
             GLES20.glDepthMask(true); GLES20.glDisable(GLES20.GL_BLEND)
         }
     }
+    private var glowNow = false
+    /** this part still has a tab to fold in the current step (all parts in): it pulses so the player knows to press it */
+    private fun openTab(id: String): Boolean {
+        val st = run.step ?: return false
+        if (run.done || !run.allIn()) return false
+        return run.openFixes().any { (st.fixes[it] as? Fix.Tab)?.part == id }
+    }
     private fun foldOf(id: String): Float {
         val tab = bp.tabs[id] ?: return 1f
         val si = bp.stepOf[id] ?: return 1f
@@ -835,7 +853,9 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
     private fun drawPart(id: String, local: FloatArray, fade: Float) {
         val piece = bp.byId.getValue(id)
         val sf = Metal.of(piece)
+        GLES20.glUniform1f(loc("uGlow"), if (glowNow) 0.5f + 0.5f * sin(SystemClock.uptimeMillis() / 160.0).toFloat() else 0f)
         drawMesh(meshes.getValue(piece.shape.key), local, sf, sf.alpha * fade)
+        GLES20.glUniform1f(loc("uGlow"), 0f)
     }
     private val worldM = FloatArray(16)
     private fun drawMesh(fb: FloatBuffer, local: FloatArray, sf: Surface, alpha: Float) {
