@@ -1,62 +1,99 @@
 package com.metavitae.metar.engine
 
 /**
- * One kit = one blueprint file (assets/kits/<id>.json). Kits 4-30 are written as data only.
- * Units: millimetres, model space. y is up, +z faces the player when the model is set down.
- *
- * File shape:
- * { "id", "name": {"en","es"}, "family", "parts": <count>, "height": <mm>,
- *   "shapes":  { "<key>": { "type": "box|cyl|extrude|dome|ball|gear", ...sizes } },
- *   "pieces":  [ { "id", "name": {"en","es"}, "shape": "<key>", "material": "brass|steel|gunmetal|copper|glass", "finish": "polished|brushed|matte" } ],
- *   "steps":   [ { "place": [ { "part", "pos": [x,y,z], "rot": [rx,ry,rz] } ],
- *                 "fix": [ { "screw": [x,y,z], "dir": [x,y,z] } | { "tab": "<part>", "hinge": [x,y,z], "axis": [x,y,z], "angle": deg } ],
- *                 "view": [yaw, pitch] } ],
- *   "motion":  [ { "type": "spin|swing", "parts": [...], "pivot": [x,y,z], "axis": [x,y,z], "speed": deg/s, "angle": deg, "period": s } ] }
- * Rotations are degrees, applied x, then y, then z.
+ * One kit = one blueprint file (assets/kits/<id>.json), format version 2. Kits 4-30 are written as data only.
+ * Every kit is also a real maker blueprint (laser-cut sheet metal or 3D print), so the file holds real-world data:
+ *  - "units": "mm", every length at real model size (a finished kit about 10-20 cm)
+ *  - pieces: a sheet part (outline, cut-outs, thickness, bevel, fold lines) or a standard solid (cyl, dome, gear by module...)
+ *  - material + thickness + finish per piece
+ *  - holes as features naming the fastener size they take ("M2", "pin1.5"); diameters come from hardware.json (ISO 273)
+ *  - joints: every fix says which fastener (from the shared hardware catalogue) joins which holes, or which tab goes into which slot
+ * Model space: y up, +z faces the player. Rotations are degrees, applied x, then y, then z.
  */
 class Text(val en: String, val es: String) { fun of(lang: String) = if (lang == "es") es else en }
 
 class Shape(val key: String, val type: String, private val p: Map<String, Any?>) {
     fun f(name: String, def: Float = 0f): Float = (p[name] as? Double)?.toFloat() ?: def
     fun i(name: String, def: Int): Int = (p[name] as? Double)?.toInt() ?: def
+    fun raw(name: String): Any? = p[name]
     @Suppress("UNCHECKED_CAST")
     fun points(name: String): List<FloatArray> = (p[name] as? List<List<Double>>)?.map { floatArrayOf(it[0].toFloat(), it[1].toFloat()) } ?: emptyList()
 }
 
-class Piece(val id: String, val name: Text, val shape: Shape, val material: String, val finish: String)
+/** how a surface is finished: mirror, brushed (along dir, or circular about axis), satin, enamel (colour); an engraved pattern on the faces facing along axis */
+class Finish(val type: String, val dir: FloatArray?, val circular: Boolean, val axis: FloatArray, val pattern: String?, val colour: FloatArray?, val second: FloatArray?)
+
+class Hole(val id: String, val at: FloatArray, val dir: FloatArray, val fits: String)
+
+class Piece(val id: String, val name: Text, val shape: Shape, val material: String, val thickness: Float, val finish: Finish, val holes: List<Hole>) {
+    fun hole(id: String) = holes.firstOrNull { it.id == id }
+}
 class Placement(val part: String, val pos: FloatArray, val rot: FloatArray)
 
 sealed class Fix {
-    /** a screw that comes loose in its hole once the step's parts are in; press and hold to tighten */
-    class Screw(val pos: FloatArray, val dir: FloatArray) : Fix()
-    /** a tab on a part that folds about a hinge; press and hold to fold */
-    class Tab(val part: String, val hinge: FloatArray, val axis: FloatArray, val angle: Float) : Fix()
+    /** a screw or pin from the catalogue, through holes[0] (where its head sits) and on into the others; press and hold to drive it home */
+    class Screw(val fastener: String, val holes: List<String>, val pos: FloatArray, val dir: FloatArray) : Fix()
+    /** a tab on a part that folds about a hinge into a slot; press and hold to fold */
+    class Tab(val part: String, val into: String?, val hinge: FloatArray, val axis: FloatArray, val angle: Float) : Fix()
 }
 
 class Step(val place: List<Placement>, val fixes: List<Fix>, val viewYaw: Float, val viewPitch: Float)
 class Motion(val type: String, val parts: List<String>, val pivot: FloatArray, val axis: FloatArray, val speed: Float, val angle: Float, val period: Float)
 
 class Blueprint(
-    val id: String, val name: Text, val family: String, val partCount: Int, val height: Float,
-    val pieces: List<Piece>, val steps: List<Step>, val motions: List<Motion>,
+    val id: String, val version: Int, val units: String, val name: Text, val family: String, val partCount: Int, val height: Float,
+    val pieces: List<Piece>, val steps: List<Step>, val motions: List<Motion>, val hardware: Hardware,
 ) {
     val byId = pieces.associateBy { it.id }
-    /** where each part ends up (its placement) and in which step */
     val placementOf: Map<String, Placement> = steps.flatMap { it.place }.associateBy { it.part }
     val stepOf: Map<String, Int> = steps.withIndex().flatMap { (i, s) -> s.place.map { it.part to i } }.toMap()
     val tabs: Map<String, Fix.Tab> = steps.flatMap { it.fixes }.filterIsInstance<Fix.Tab>().associateBy { it.part }
 
+    /** the bill of hardware for the maker booklet: catalogue item -> count */
+    fun hardwareList(): Map<String, Int> = steps.flatMap { it.fixes }.filterIsInstance<Fix.Screw>().groupingBy { it.fastener }.eachCount()
+
     /** problems a kit writer should fix; empty = the kit is sound */
     fun check(): List<String> {
         val out = ArrayList<String>()
-        if (pieces.size != partCount) out += "box says ${partCount} parts, list has ${pieces.size}"
+        if (version < 2) out += "kit file version $version, needs 2"
+        if (units != "mm") out += "units must be mm"
+        if (pieces.size != partCount) out += "box says $partCount parts, list has ${pieces.size}"
         val placed = steps.flatMap { it.place.map { p -> p.part } }
-        for (p in pieces) { val n = placed.count { it == p.id }; if (n != 1) out += "part ${p.id} is placed $n times" }
+        for (p in pieces) {
+            val n = placed.count { it == p.id }; if (n != 1) out += "part ${p.id} is placed $n times"
+            if (p.material.isBlank()) out += "part ${p.id} has no material"
+            if (p.shape.type in setOf("sheet", "gear") && p.thickness <= 0f) out += "sheet part ${p.id} has no thickness"
+            if (p.finish.type.isBlank()) out += "part ${p.id} has no finish"
+        }
         for (id in placed) if (id !in byId) out += "step places unknown part $id"
+        // every hole takes a fastener, and every fastener goes through real holes that fit it
+        val used = HashMap<String, Int>()
+        val joined = HashSet<String>()
         steps.forEachIndexed { i, s ->
             if (s.place.isEmpty()) out += "step ${i + 1} has no parts"
-            for (f in s.fixes) if (f is Fix.Tab && (stepOf[f.part] ?: 99) > i) out += "step ${i + 1} folds ${f.part} before it is placed"
+            for (f in s.fixes) when (f) {
+                is Fix.Screw -> {
+                    val item = hardware.items[f.fastener]
+                    if (item == null) out += "step ${i + 1}: ${f.fastener} is not in the hardware catalogue"
+                    if (f.holes.size < 2 && item?.type != "pin") out += "step ${i + 1}: ${f.fastener} must join two holes"
+                    for (h in f.holes) {
+                        used[h] = (used[h] ?: 0) + 1
+                        val (pid, hid) = h.split(".").let { it[0] to it.getOrElse(1) { "" } }
+                        joined += pid
+                        val hole = byId[pid]?.hole(hid)
+                        if (hole == null) out += "step ${i + 1}: hole $h does not exist"
+                        else if (item != null && hole.fits != item.fits) out += "step ${i + 1}: hole $h fits ${hole.fits}, but ${f.fastener} is ${item.fits}"
+                        if ((stepOf[pid] ?: 99) > i) out += "step ${i + 1}: $h belongs to a part not placed yet"
+                    }
+                }
+                is Fix.Tab -> {
+                    if ((stepOf[f.part] ?: 99) > i) out += "step ${i + 1} folds ${f.part} before it is placed"
+                    joined += f.part; f.into?.let { t -> joined += t.split(".")[0]; used[t] = (used[t] ?: 0) + 1 }
+                }
+            }
         }
+        for (p in pieces) for (h in p.holes) { val n = used["${p.id}.${h.id}"] ?: 0; if (n != 1) out += "hole ${p.id}.${h.id} is used by $n fasteners" }
+        for (p in pieces.drop(1)) if (p.id !in joined) out += "part ${p.id} is not joined to anything"
         for (m in motions) for (id in m.parts) if (id !in byId) out += "motion moves unknown part $id"
         if (motions.isEmpty()) out += "no on/off motion"
         return out
@@ -64,21 +101,40 @@ class Blueprint(
 
     companion object {
         @Suppress("UNCHECKED_CAST")
-        fun parse(text: String): Blueprint {
+        fun parse(text: String, hardware: Hardware): Blueprint {
             val j = Json.parse(text) as Map<String, Any?>
             fun txt(o: Any?): Text { val m = o as Map<String, Any?>; return Text(m["en"] as String, (m["es"] ?: m["en"]) as String) }
             fun v3(o: Any?, def: FloatArray = floatArrayOf(0f, 0f, 0f)): FloatArray = (o as? List<Double>)?.let { floatArrayOf(it[0].toFloat(), it[1].toFloat(), it[2].toFloat()) } ?: def
+            fun colour(o: Any?): FloatArray? = (o as? String)?.removePrefix("#")?.toLongOrNull(16)?.let { floatArrayOf(((it shr 16) and 255) / 255f, ((it shr 8) and 255) / 255f, (it and 255) / 255f) }
             val shapes = (j["shapes"] as Map<String, Any?>).mapValues { (k, v) -> val m = v as Map<String, Any?>; Shape(k, m["type"] as String, m) }
             val pieces = (j["pieces"] as List<Map<String, Any?>>).map {
                 val sk = it["shape"] as String
-                Piece(it["id"] as String, txt(it["name"]), shapes[sk] ?: error("unknown shape $sk"),
-                    (it["material"] as? String) ?: "steel", (it["finish"] as? String) ?: "polished")
+                val fin = (it["finish"] as? Map<String, Any?>) ?: mapOf("type" to (it["finish"] as? String ?: ""))
+                val finish = Finish((fin["type"] as? String) ?: "", (fin["dir"] as? List<Double>)?.let { d -> v3(d) }, fin["circular"] == true,
+                    v3(fin["axis"], floatArrayOf(0f, 0f, 1f)), fin["pattern"] as? String, colour(fin["colour"]), colour(fin["second"]))
+                val holes = ((it["holes"] as? List<Map<String, Any?>>) ?: emptyList()).map { h -> Hole(h["id"] as String, v3(h["at"]), v3(h["dir"], floatArrayOf(0f, 1f, 0f)), h["fits"] as String) }
+                Piece(it["id"] as String, txt(it["name"]), shapes[sk] ?: error("unknown shape $sk"), (it["material"] as? String) ?: "",
+                    ((it["thickness"] as? Double) ?: 0.0).toFloat(), finish, holes)
             }
-            val steps = (j["steps"] as List<Map<String, Any?>>).map { s ->
-                val place = (s["place"] as List<Map<String, Any?>>).map { Placement(it["part"] as String, v3(it["pos"]), v3(it["rot"])) }
+            val byId = pieces.associateBy { it.id }
+            val rawSteps = j["steps"] as List<Map<String, Any?>>
+            val placements = rawSteps.flatMap { s -> (s["place"] as List<Map<String, Any?>>).map { Placement(it["part"] as String, v3(it["pos"]), v3(it["rot"])) } }.associateBy { it.part }
+            val steps = rawSteps.map { s ->
+                val place = (s["place"] as List<Map<String, Any?>>).map { placements.getValue(it["part"] as String) }
                 val fixes = ((s["fix"] as? List<Map<String, Any?>>) ?: emptyList()).map { f ->
-                    if (f["screw"] != null) Fix.Screw(v3(f["screw"]), v3(f["dir"], floatArrayOf(0f, 1f, 0f)))
-                    else Fix.Tab(f["tab"] as String, v3(f["hinge"]), v3(f["axis"], floatArrayOf(1f, 0f, 0f)), ((f["angle"] as? Double) ?: 90.0).toFloat())
+                    if (f["fastener"] != null) {
+                        val holes = f["holes"] as List<String>
+                        // where the head sits: the first hole, carried into model space by its part's placement
+                        val (pid, hid) = holes[0].split(".").let { it[0] to it.getOrElse(1) { "" } }
+                        val hole = byId[pid]?.hole(hid); val pl = placements[pid]
+                        val (pos, dir) = if (hole != null && pl != null) {
+                            val m = Mat4.placed(pl)
+                            val p = Mat4.point(m, hole.at[0], hole.at[1], hole.at[2])
+                            val d = floatArrayOf(m[0] * hole.dir[0] + m[4] * hole.dir[1] + m[8] * hole.dir[2], m[1] * hole.dir[0] + m[5] * hole.dir[1] + m[9] * hole.dir[2], m[2] * hole.dir[0] + m[6] * hole.dir[1] + m[10] * hole.dir[2])
+                            p to d
+                        } else floatArrayOf(0f, 0f, 0f) to floatArrayOf(0f, 1f, 0f)
+                        Fix.Screw(f["fastener"] as String, holes, pos, dir)
+                    } else Fix.Tab(f["tab"] as String, f["into"] as? String, v3(f["hinge"]), v3(f["axis"], floatArrayOf(1f, 0f, 0f)), ((f["angle"] as? Double) ?: 90.0).toFloat())
                 }
                 val view = (s["view"] as? List<Double>) ?: listOf(30.0, 30.0)
                 Step(place, fixes, view[0].toFloat(), view[1].toFloat())
@@ -87,8 +143,40 @@ class Blueprint(
                 Motion(it["type"] as String, it["parts"] as List<String>, v3(it["pivot"]), v3(it["axis"], floatArrayOf(0f, 1f, 0f)),
                     ((it["speed"] as? Double) ?: 90.0).toFloat(), ((it["angle"] as? Double) ?: 45.0).toFloat(), ((it["period"] as? Double) ?: 4.0).toFloat())
             }
-            return Blueprint(j["id"] as String, txt(j["name"]), (j["family"] as? String) ?: "", (j["parts"] as Double).toInt(),
-                ((j["height"] as? Double) ?: 150.0).toFloat(), pieces, steps, motions)
+            return Blueprint(j["id"] as String, ((j["version"] as? Double) ?: 1.0).toInt(), (j["units"] as? String) ?: "", txt(j["name"]),
+                (j["family"] as? String) ?: "", (j["parts"] as Double).toInt(), ((j["height"] as? Double) ?: 150.0).toFloat(), pieces, steps, motions, hardware)
+        }
+    }
+}
+
+/**
+ * The shared hardware catalogue (assets/hardware.json): every fastener any kit uses, with its standard,
+ * so the maker booklet's hardware list counts itself. Hole diameters follow ISO 273 (close / normal / loose);
+ * a separate offset for plastic prints is set after a test print.
+ */
+class Hardware(val items: Map<String, Item>, val clearance: Map<String, FloatArray>, val printOffset: Float) {
+    class Item(val id: String, val type: String, val thread: String, val diameter: Float, val length: Float, val standard: String, val head: String,
+               val headD: Float, val headK: Float, val slotN: Float, val slotT: Float) {
+        /** what size of hole it needs: "M2" for an M2 screw, "pin1.5" for a 1.5 mm pin */
+        val fits get() = if (type == "pin") "pin" + diameter.toString().removeSuffix(".0") else thread
+    }
+    /** a hole's real diameter, by ISO 273 fit ("close", "normal", "loose") */
+    fun holeDiameter(fits: String, fit: String = "normal"): Float? {
+        val c = clearance[fits] ?: return fits.removePrefix("pin").toFloatOrNull()?.let { it + 0.1f }
+        return when (fit) { "close" -> c[0]; "loose" -> c[2]; else -> c[1] }
+    }
+    companion object {
+        @Suppress("UNCHECKED_CAST")
+        fun parse(text: String): Hardware {
+            val j = Json.parse(text) as Map<String, Any?>
+            fun f(m: Map<String, Any?>, k: String, d: Float = 0f) = ((m[k] as? Double) ?: d.toDouble()).toFloat()
+            val items = (j["items"] as Map<String, Any?>).mapValues { (k, v) ->
+                val m = v as Map<String, Any?>
+                Item(k, m["type"] as String, (m["thread"] as? String) ?: "", f(m, "diameter"), f(m, "length"), (m["standard"] as? String) ?: "",
+                    (m["head"] as? String) ?: "", f(m, "head_d"), f(m, "head_k"), f(m, "slot_n"), f(m, "slot_t"))
+            }
+            val clearance = ((j["clearance"] as? Map<String, Any?>) ?: emptyMap()).mapValues { (_, v) -> val m = v as Map<String, Any?>; floatArrayOf(f(m, "close"), f(m, "normal"), f(m, "loose")) }
+            return Hardware(items, clearance, ((j["print_offset"] as? Double) ?: 0.0).toFloat())
         }
     }
 }

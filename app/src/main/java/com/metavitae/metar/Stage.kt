@@ -56,30 +56,87 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         const val MESH_VS = """
             attribute vec3 p; attribute vec3 n;
             uniform mat4 uMVP; uniform mat4 uM;
-            varying vec3 vN; varying vec3 vW;
-            void main(){ vN = mat3(uM) * n; vW = (uM * vec4(p, 1.0)).xyz; gl_Position = uMVP * vec4(p, 1.0); }
+            varying vec3 vN; varying vec3 vW; varying vec3 vL; varying vec3 vLN;
+            void main(){ vN = mat3(uM) * n; vW = (uM * vec4(p, 1.0)).xyz; vL = p; vLN = n; gl_Position = uMVP * vec4(p, 1.0); }
         """
-        // metal: a soft studio around the model (warm overhead light, dark floor, one window), tinted by the metal itself
+        /*
+         * Fine metal. The room light comes from Google AR (main light direction + colour, ambient); around it a soft
+         * studio (warm overhead softbox, dark floor, one side window) that the metal reflects.
+         * uMode 0 metal / 1 enamel / 2 crystal. uBrush 0 mirror / 1 straight brushing along uBDir / 2 circular about uAxisW.
+         * uPattern on the faces looking along the part's axis: 1 sunburst, 2 perlage, 3 Geneva stripes, 4 enamel spots.
+         * Polished surfaces get a clear-coat glint so highlights sparkle when the player zooms in.
+         */
         const val MESH_FS = """
-            precision mediump float;
-            varying vec3 vN; varying vec3 vW;
-            uniform vec3 uCol; uniform float uA; uniform vec3 uEye; uniform float uGloss; uniform float uLight;
+            precision highp float;
+            varying vec3 vN; varying vec3 vW; varying vec3 vL; varying vec3 vLN;
+            uniform vec3 uCol; uniform float uA; uniform vec3 uEye; uniform float uGloss;
+            uniform vec3 uLdir; uniform vec3 uLcol; uniform vec3 uAmb;
+            uniform int uMode; uniform int uBrush; uniform vec3 uBDir; uniform vec3 uAxisW; uniform vec3 uAxisL; uniform vec3 uO;
+            uniform int uPattern; uniform vec3 uSecond; uniform float uMm;
+            vec3 studio(vec3 R){
+                vec3 e = mix(vec3(0.10, 0.09, 0.085), vec3(0.98, 0.95, 0.90), smoothstep(-0.3, 0.8, R.y));
+                e += vec3(1.25, 1.18, 1.05) * smoothstep(0.86, 0.97, dot(R, normalize(vec3(0.15, 1.0, 0.25))));
+                e += vec3(0.65, 0.70, 0.80) * smoothstep(0.80, 0.95, dot(R, normalize(vec3(-0.75, 0.35, 0.55))));
+                e += vec3(0.08) * smoothstep(0.0, 0.2, R.y) * (0.5 + 0.5 * sin(R.x * 9.0));
+                return e * (0.55 + 0.45 * uAmb);
+            }
+            float h21(vec2 c){ return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
             void main(){
                 vec3 N = normalize(vN);
                 vec3 V = normalize(uEye - vW);
                 if (dot(N, V) < 0.0) N = -N;
-                vec3 L = normalize(vec3(0.3, 1.0, 0.4));
+                vec3 L = normalize(uLdir);
+                vec3 H = normalize(L + V);
                 float dif = max(dot(N, L), 0.0);
+                float nh = max(dot(N, H), 0.0);
+                float nv = max(dot(N, V), 0.0);
+                // the part's own frame for patterns: faces that look along its axis
+                vec3 a = normalize(uAxisL);
+                vec3 t1 = normalize(abs(a.y) < 0.9 ? cross(a, vec3(0.0, 1.0, 0.0)) : cross(a, vec3(1.0, 0.0, 0.0)));
+                vec3 t2 = cross(a, t1);
+                vec2 q = vec2(dot(vL, t1), dot(vL, t2));
+                bool face = abs(dot(normalize(vLN), a)) > 0.9;
+                vec3 col = uCol;
+                float grain = 0.0;
+                if (uPattern == 1 && face) grain = sin(atan(q.y, q.x) * 160.0);
+                else if (uPattern == 2 && face) { vec2 cell = fract(q / 2.6) - 0.5; grain = sin(length(cell) * 2.6 * 14.0); }
+                else if (uPattern == 3 && face) { float s = fract(q.x / 4.0); grain = 2.0 * pow(sin(s * 3.14159), 2.0) - 1.0; }
+                else if (uPattern == 4) {
+                    vec2 c = floor(q / 13.0); vec2 j = vec2(h21(c), h21(c + 7.1)) * 0.5 + 0.25;
+                    if (h21(c + 3.3) > 0.45 && length(fract(q / 13.0) - j) * 13.0 < 3.3) col = uSecond;
+                }
                 vec3 R = reflect(-V, N);
-                vec3 env = mix(vec3(0.14, 0.13, 0.12), vec3(0.96, 0.93, 0.87), smoothstep(-0.25, 0.75, R.y));
-                env += vec3(0.55) * pow(max(dot(R, normalize(vec3(-0.5, 0.55, 0.65))), 0.0), 20.0);
-                float g = clamp(uGloss / 72.0, 0.0, 1.0);
-                float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-                vec3 c = uCol * (0.20 + 0.55 * dif) * (1.0 - 0.45 * g) + uCol * env * (0.35 + 0.6 * g);
-                float spec = pow(max(dot(N, normalize(L + V)), 0.0), max(uGloss, 4.0));
-                c += mix(uCol, vec3(1.0), 0.45) * spec * (0.2 + 0.7 * g);
-                c += fres * 0.12 * env;
-                gl_FragColor = vec4(c * uLight, uA);
+                vec3 c;
+                if (uMode == 0) {
+                    float g = clamp(uGloss / 110.0, 0.0, 1.0);
+                    float spec;
+                    bool brushed = uBrush != 0 && (face || uBrush == 1);
+                    if (brushed) {
+                        vec3 T = uBrush == 1 ? normalize(uBDir) : normalize(cross(normalize(uAxisW), vW - uO) + vec3(1e-5));
+                        T = normalize(T - N * dot(N, T));
+                        float th = dot(T, H);
+                        spec = pow(sqrt(max(1.0 - th * th, 0.0)), 70.0);
+                        // fine brushing lines across the stroke
+                        float line = h21(vec2(floor(dot(vW, cross(N, T)) / (0.08 * uMm)), 1.0));
+                        col *= 0.93 + 0.12 * line;
+                        R = normalize(mix(R, T * dot(R, T), 0.25));
+                    } else spec = pow(nh, uGloss * 2.0);
+                    vec3 env = studio(R);
+                    c = col * env * (0.50 + 0.45 * g) + col * uAmb * 0.10 + col * uLcol * dif * 0.18;
+                    c += mix(col, vec3(1.0), 0.35) * uLcol * spec * (brushed ? 0.55 : 1.2);
+                    if (!brushed) c += vec3(1.0) * uLcol * pow(nh, 900.0) * 1.6 * g;          // clear-coat glint
+                    c += env * pow(1.0 - nv, 4.0) * 0.18;
+                    c *= 1.0 + 0.07 * grain;
+                } else if (uMode == 1) {
+                    float fr = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+                    c = col * (uAmb * 0.35 + uLcol * dif * 0.75);
+                    c += studio(R) * fr * 0.9 + vec3(1.0) * uLcol * pow(nh, 400.0) * 1.2;
+                } else {
+                    float fr = 0.06 + 0.94 * pow(1.0 - nv, 4.0);
+                    c = studio(R) * (0.35 + fr) + vec3(1.0) * uLcol * pow(nh, 600.0) * 1.5;
+                }
+                float alpha = uMode == 2 ? clamp(uA + 0.45 * pow(1.0 - nv, 2.0), 0.0, 0.9) : uA;
+                gl_FragColor = vec4(c, alpha);
             }
         """
         const val SHADOW_VS = "attribute vec2 p; uniform mat4 uMVP; varying vec2 v; void main(){ v = p; gl_Position = uMVP * vec4(p.x, 0.0, p.y, 1.0); }"
@@ -111,7 +168,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
                         focusMode = Config.FocusMode.AUTO
                         planeFindingMode = Config.PlaneFindingMode.HORIZONTAL
                         updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
-                        lightEstimationMode = Config.LightEstimationMode.AMBIENT_INTENSITY
+                        lightEstimationMode = Config.LightEstimationMode.ENVIRONMENTAL_HDR
                     }
                     s.configure(config)
                 }
@@ -185,7 +242,9 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
     private val uvCam = buf(FloatArray(8)); private val uvStill = buf(FloatArray(8))
     private var frozen = false
     private var zoom = 1f
-    private var lightK = 1f
+    // the room's light, from Google AR (smoothed); defaults = soft overhead studio light
+    private val lDir = floatArrayOf(0.3f, 1f, 0.4f); private val lCol = floatArrayOf(1f, 0.97f, 0.92f); private val amb = floatArrayOf(0.8f, 0.8f, 0.8f)
+    private var lightLogged = false
     private val viewLive = FloatArray(16); private val projLive = FloatArray(16)
     private val viewDraw = FloatArray(16); private val projDraw = FloatArray(16)
     private val viewFrozen = FloatArray(16); private val projFrozen = FloatArray(16)
@@ -204,7 +263,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
 
     private val meshes = HashMap<String, FloatBuffer>()        // shape key -> triangles
     private val centroids = HashMap<String, FloatArray>()      // shape key -> mesh centre
-    private lateinit var screwMesh: FloatBuffer
+    private val fastMeshes = HashMap<String, Pair<FloatBuffer, FloatBuffer?>>()   // catalogue item -> metal, slot floor
     private var footR = 60f                                    // how far the built model reaches from its centre (mm)
 
     /** a part lying on the table, in the hand, or gliding */
@@ -258,16 +317,19 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
 
     private fun buildMeshes() {
         for (p in bp.pieces) if (p.shape.key !in meshes) {
-            val m = Shapes.build(p.shape)
+            val m = Shapes.build(p.shape, p.thickness)
             meshes[p.shape.key] = buf(m)
             var sx = 0f; var sy = 0f; var sz = 0f; var n = 0
             var i = 0; while (i < m.size) { sx += m[i]; sy += m[i + 1]; sz += m[i + 2]; n++; i += 6 }
             centroids[p.shape.key] = floatArrayOf(sx / n, sy / n, sz / n)
         }
-        screwMesh = buf(Shapes.screw())
+        for ((id, item) in bp.hardware.items) {
+            if (item.type == "pin") fastMeshes[id] = buf(Shapes.pin(item.diameter, item.length)) to null
+            else if (item.type == "screw") { val (body, slot) = Shapes.screw(item.headD, item.headK, item.slotN, item.slotT, item.thread.removePrefix("M").toFloatOrNull() ?: 2f, item.length); fastMeshes[id] = buf(body) to buf(slot) }
+        }
         var r = 30f
         for (p in bp.pieces) {
-            val m = Shapes.build(p.shape); val pm = Mat4.placed(bp.placementOf.getValue(p.id), bp.tabs[p.id], 1f)
+            val m = Shapes.build(p.shape, p.thickness); val pm = Mat4.placed(bp.placementOf.getValue(p.id), bp.tabs[p.id], 1f)
             var i = 0; while (i < m.size) { val v = Mat4.point(pm, m[i], m[i + 1], m[i + 2]); r = max(r, hypot(v[0], v[2])); i += 6 }
         }
         footR = r
@@ -294,7 +356,18 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         val cam = f.camera
         val tracking = cam.trackingState == TrackingState.TRACKING
         if (tracking) { cam.getViewMatrix(viewLive, 0); cam.getProjectionMatrix(projLive, 0, 0.01f, 30f) }
-        f.lightEstimate?.let { if (it.state == LightEstimate.State.VALID) lightK += ((it.pixelIntensity * 2.1f).coerceIn(0.55f, 1.35f) - lightK) * 0.05f }
+        f.lightEstimate?.let { le -> if (le.state == LightEstimate.State.VALID) runCatching {
+            val d = le.environmentalHdrMainLightDirection; val c = le.environmentalHdrMainLightIntensity; val sh = le.environmentalHdrAmbientSphericalHarmonics
+            // lights in a room shine from above: if the estimate points down, it is the direction the light travels
+            val sgn = if (d[1] < -0.2f) -1f else 1f
+            val k = 0.05f
+            for (i in 0..2) {
+                lDir[i] += (sgn * d[i] - lDir[i]) * k
+                lCol[i] += ((c[i] * 1.6f).coerceIn(0.35f, 2.2f) - lCol[i]) * k
+                amb[i] += ((sh[i] * 0.282f * 3.2f).coerceIn(0.25f, 1.6f) - amb[i]) * k
+            }
+            if (!lightLogged) { lightLogged = true; a.diary("room light from Google AR: direction %.2f,%.2f,%.2f · light %.2f · ambient %.2f".format(d[0], d[1], d[2], c[1], sh[1] * 0.282f)) }
+        } }
 
         // the picture: copied into the still unless frozen; dimmed a little while the table is lost
         if (!frozen && f.timestamp != 0L) copyCamera()
@@ -590,8 +663,8 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         class Lay(val part: String, val rot: FloatArray, val lowY: Float, val cx: Float, val cz: Float, val r: Float)
         val lays = loose.map { id ->
             val piece = bp.byId.getValue(id); val pl = bp.placementOf.getValue(id)
-            val mesh = Shapes.build(piece.shape)
-            var rot = if (piece.shape.type == "extrude") Mat4.rotate(-90f, 1f, 0f, 0f) else Mat4.euler(pl.rot)
+            val mesh = Shapes.build(piece.shape, piece.thickness)
+            var rot = if (piece.shape.type == "extrude" || piece.shape.type == "sheet") Mat4.rotate(-90f, 1f, 0f, 0f) else Mat4.euler(pl.rot)
             fun ext(m: FloatArray): FloatArray {   // minY, maxY, minX, maxX, minZ, maxZ
                 val e = floatArrayOf(Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE)
                 var i = 0; while (i < mesh.size) { val v = Mat4.point(m, mesh[i], mesh[i + 1], mesh[i + 2]); i += 6
@@ -689,7 +762,9 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         GLES20.glDepthMask(true); GLES20.glDisable(GLES20.GL_BLEND)
 
         GLES20.glUseProgram(meshProg)
-        GLES20.glUniform3f(loc("uEye"), eye[0], eye[1], eye[2]); GLES20.glUniform1f(loc("uLight"), lightK)
+        GLES20.glUniform3f(loc("uEye"), eye[0], eye[1], eye[2])
+        GLES20.glUniform3f(loc("uLdir"), lDir[0], lDir[1], lDir[2]); GLES20.glUniform3f(loc("uLcol"), lCol[0], lCol[1], lCol[2]); GLES20.glUniform3f(loc("uAmb"), amb[0], amb[1], amb[2])
+        GLES20.glUniform1f(loc("uMm"), size / 1000f)
 
         if (phase == Phase.SIZE) {
             // the finished model, faint, so the player can judge the size
@@ -714,9 +789,11 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
             if (showLoose && !run.allIn()) continue
             for ((fi, f) in s.fixes.withIndex()) if (f is Fix.Screw) {
                 val loose = if (showLoose && fi !in run.fixed) 1f - (fixProgress[fi] ?: 0f) else 0f
-                val owner = s.place.first().part
+                val owner = f.holes.first().substringBefore(".")
                 val m = Mat4.mul(if (bp.motions.any { it.type == "spin" && owner in it.parts }) motionOf(owner) else Mat4.identity(), ManualArt.screwMatrix(f, loose))
-                drawMesh(screwMesh, m, Metal.SCREW, 1f, 60f)
+                val fm = fastMeshes[f.fastener] ?: continue
+                drawMesh(fm.first, m, Metal.fastener(bp.hardware.items[f.fastener]), 1f)
+                fm.second?.let { drawMesh(it, m, Metal.SLOT, 1f) }
             }
         }
         // the step's parts on the table and in the hand
@@ -747,17 +824,24 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
     }
     private fun drawPart(id: String, local: FloatArray, fade: Float) {
         val piece = bp.byId.getValue(id)
-        drawMesh(meshes.getValue(piece.shape.key), local, Metal.colour(piece.material), Metal.alpha(piece.material) * fade, Metal.gloss(piece.finish))
+        val sf = Metal.of(piece)
+        drawMesh(meshes.getValue(piece.shape.key), local, sf, sf.alpha * fade)
     }
     private val worldM = FloatArray(16)
-    private fun drawMesh(fb: FloatBuffer, local: FloatArray, col: FloatArray, alpha: Float, gloss: Float) {
+    private fun drawMesh(fb: FloatBuffer, local: FloatArray, sf: Surface, alpha: Float) {
         if (fb.capacity() < 18) return
         Matrix.multiplyMM(worldM, 0, modelM, 0, local, 0)
         Matrix.multiplyMM(mvp, 0, vp, 0, worldM, 0)
         GLES20.glUniformMatrix4fv(loc("uMVP"), 1, false, mvp, 0)
         GLES20.glUniformMatrix4fv(loc("uM"), 1, false, worldM, 0)
-        GLES20.glUniform3f(loc("uCol"), col[0], col[1], col[2])
-        GLES20.glUniform1f(loc("uA"), alpha); GLES20.glUniform1f(loc("uGloss"), gloss)
+        GLES20.glUniform3f(loc("uCol"), sf.colour[0], sf.colour[1], sf.colour[2])
+        GLES20.glUniform1f(loc("uA"), alpha); GLES20.glUniform1f(loc("uGloss"), sf.gloss)
+        GLES20.glUniform1i(loc("uMode"), sf.mode); GLES20.glUniform1i(loc("uBrush"), sf.brush); GLES20.glUniform1i(loc("uPattern"), sf.pattern)
+        fun w3(v: FloatArray, name: String) { val x = worldM[0] * v[0] + worldM[4] * v[1] + worldM[8] * v[2]; val y = worldM[1] * v[0] + worldM[5] * v[1] + worldM[9] * v[2]; val z = worldM[2] * v[0] + worldM[6] * v[1] + worldM[10] * v[2]; GLES20.glUniform3f(loc(name), x, y, z) }
+        w3(sf.brushDir, "uBDir"); w3(sf.axis, "uAxisW")
+        GLES20.glUniform3f(loc("uAxisL"), sf.axis[0], sf.axis[1], sf.axis[2])
+        GLES20.glUniform3f(loc("uO"), worldM[12], worldM[13], worldM[14])
+        GLES20.glUniform3f(loc("uSecond"), sf.second[0], sf.second[1], sf.second[2])
         val ap = GLES20.glGetAttribLocation(meshProg, "p"); val an = GLES20.glGetAttribLocation(meshProg, "n")
         fb.position(0); GLES20.glVertexAttribPointer(ap, 3, GLES20.GL_FLOAT, false, 24, fb); GLES20.glEnableVertexAttribArray(ap)
         fb.position(3); GLES20.glVertexAttribPointer(an, 3, GLES20.GL_FLOAT, false, 24, fb); GLES20.glEnableVertexAttribArray(an)

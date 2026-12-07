@@ -1,42 +1,1050 @@
 {
-  "id": "ladybug", "name": {"en": "Ladybug", "es": "Mariquita"}, "family": "insects", "parts": 10, "height": 60,
-  "shapes": {
-    "belly":   {"type": "extrude", "t": 4, "points": [[-26,-34],[-10,-42],[10,-42],[26,-34],[32,-10],[30,18],[20,36],[0,42],[-20,36],[-30,18],[-32,-10]]},
-    "leg":     {"type": "extrude", "t": 3, "points": [[-44,-3],[44,-3],[44,3],[-44,3]]},
-    "body":    {"type": "dome", "rx": 28, "ry": 14, "rz": 36},
-    "head":    {"type": "dome", "rx": 15, "ry": 11, "rz": 12},
-    "case":    {"type": "dome", "rx": 31, "ry": 20, "rz": 38, "side": -1},
-    "caseR":   {"type": "dome", "rx": 31, "ry": 20, "rz": 38, "side": 1},
-    "antenna": {"type": "cyl", "r": 1.4, "h": 22, "seg": 8}
+ "id": "ladybug",
+ "version": 2,
+ "units": "mm",
+ "name": {
+  "en": "Ladybug",
+  "es": "Mariquita"
+ },
+ "family": "insects",
+ "parts": 10,
+ "height": 31,
+ "shapes": {
+  "leg": {
+   "type": "sheet",
+   "outline": {
+    "rect": [
+     96,
+     4,
+     2
+    ]
+   },
+   "bevel": 0.3,
+   "folds": [
+    {
+     "a": [
+      32,
+      2
+     ],
+     "b": [
+      32,
+      -2
+     ],
+     "angle": -25
+    },
+    {
+     "a": [
+      -32,
+      -2
+     ],
+     "b": [
+      -32,
+      2
+     ],
+     "angle": -25
+    }
+   ]
   },
-  "pieces": [
-    {"id": "belly", "name": {"en": "belly plate", "es": "placa del vientre"}, "shape": "belly", "material": "gunmetal", "finish": "brushed"},
-    {"id": "legs1", "name": {"en": "leg bar", "es": "barra de patas"}, "shape": "leg", "material": "steel", "finish": "brushed"},
-    {"id": "legs2", "name": {"en": "leg bar", "es": "barra de patas"}, "shape": "leg", "material": "steel", "finish": "brushed"},
-    {"id": "legs3", "name": {"en": "leg bar", "es": "barra de patas"}, "shape": "leg", "material": "steel", "finish": "brushed"},
-    {"id": "body",  "name": {"en": "body", "es": "cuerpo"}, "shape": "body", "material": "gunmetal", "finish": "polished"},
-    {"id": "head",  "name": {"en": "head", "es": "cabeza"}, "shape": "head", "material": "gunmetal", "finish": "polished"},
-    {"id": "caseL", "name": {"en": "left wing case", "es": "élitro izquierdo"}, "shape": "case", "material": "copper", "finish": "polished"},
-    {"id": "caseR", "name": {"en": "right wing case", "es": "élitro derecho"}, "shape": "caseR", "material": "copper", "finish": "polished"},
-    {"id": "antL",  "name": {"en": "antenna", "es": "antena"}, "shape": "antenna", "material": "brass", "finish": "polished"},
-    {"id": "antR",  "name": {"en": "antenna", "es": "antena"}, "shape": "antenna", "material": "brass", "finish": "polished"}
-  ],
-  "steps": [
-    {"place": [{"part": "belly", "pos": [0,5,0], "rot": [90,0,0]},
-               {"part": "legs1", "pos": [0,1.5,-16], "rot": [90,0,0]}, {"part": "legs2", "pos": [0,1.5,2], "rot": [90,0,0]}, {"part": "legs3", "pos": [0,1.5,20], "rot": [90,0,0]}],
-     "fix": [{"screw": [0,7,-16]}, {"screw": [0,7,20]}], "view": [30, 40]},
-    {"place": [{"part": "body", "pos": [0,7,0]}],
-     "fix": [{"screw": [0,7,-39]}], "view": [-140, 30]},
-    {"place": [{"part": "head", "pos": [0,7,38]}],
-     "fix": [{"screw": [0,18,38]}], "view": [35, 25]},
-    {"place": [{"part": "caseL", "pos": [0,7,-2]}, {"part": "caseR", "pos": [0,7,-2]}],
-     "fix": [{"screw": [0,23.5,-24]}], "view": [-30, 45]},
-    {"place": [{"part": "antL", "pos": [-5,15,46], "rot": [90,-20,0]}, {"part": "antR", "pos": [5,15,46], "rot": [90,20,0]}],
-     "fix": [{"tab": "antL", "hinge": [-5,15,46], "axis": [1,0,0], "angle": -40}, {"tab": "antR", "hinge": [5,15,46], "axis": [1,0,0], "angle": -40}],
-     "view": [40, 20]}
-  ],
-  "motion": [
-    {"type": "swing", "parts": ["caseL"], "pivot": [-2,27,0], "axis": [0,0,1], "angle": -55, "period": 3.5},
-    {"type": "swing", "parts": ["caseR"], "pivot": [2,27,0], "axis": [0,0,1], "angle": 55, "period": 3.5}
-  ]
+  "belly": {
+   "type": "sheet",
+   "outline": {
+    "points": [
+     [
+      34.0,
+      0.0
+     ],
+     [
+      33.836,
+      4.313
+     ],
+     [
+      33.347,
+      8.584
+     ],
+     [
+      32.536,
+      12.773
+     ],
+     [
+      31.412,
+      16.838
+     ],
+     [
+      29.985,
+      20.741
+     ],
+     [
+      28.27,
+      24.445
+     ],
+     [
+      26.282,
+      27.913
+     ],
+     [
+      24.042,
+      31.113
+     ],
+     [
+      21.569,
+      34.012
+     ],
+     [
+      18.889,
+      36.585
+     ],
+     [
+      16.027,
+      38.805
+     ],
+     [
+      13.011,
+      40.651
+     ],
+     [
+      9.87,
+      42.105
+     ],
+     [
+      6.633,
+      43.155
+     ],
+     [
+      3.333,
+      43.788
+     ],
+     [
+      0.0,
+      44.0
+     ],
+     [
+      -3.333,
+      43.788
+     ],
+     [
+      -6.633,
+      43.155
+     ],
+     [
+      -9.87,
+      42.105
+     ],
+     [
+      -13.011,
+      40.651
+     ],
+     [
+      -16.027,
+      38.805
+     ],
+     [
+      -18.889,
+      36.585
+     ],
+     [
+      -21.569,
+      34.012
+     ],
+     [
+      -24.042,
+      31.113
+     ],
+     [
+      -26.282,
+      27.913
+     ],
+     [
+      -28.27,
+      24.445
+     ],
+     [
+      -29.985,
+      20.741
+     ],
+     [
+      -31.412,
+      16.838
+     ],
+     [
+      -32.536,
+      12.773
+     ],
+     [
+      -33.347,
+      8.584
+     ],
+     [
+      -33.836,
+      4.313
+     ],
+     [
+      -34.0,
+      0.0
+     ],
+     [
+      -33.836,
+      -4.313
+     ],
+     [
+      -33.347,
+      -8.584
+     ],
+     [
+      -32.536,
+      -12.773
+     ],
+     [
+      -31.412,
+      -16.838
+     ],
+     [
+      -29.985,
+      -20.741
+     ],
+     [
+      -28.27,
+      -24.445
+     ],
+     [
+      -26.282,
+      -27.913
+     ],
+     [
+      -24.042,
+      -31.113
+     ],
+     [
+      -21.569,
+      -34.012
+     ],
+     [
+      -18.889,
+      -36.585
+     ],
+     [
+      -16.027,
+      -38.805
+     ],
+     [
+      -13.011,
+      -40.651
+     ],
+     [
+      -9.87,
+      -42.105
+     ],
+     [
+      -6.633,
+      -43.155
+     ],
+     [
+      -3.333,
+      -43.788
+     ],
+     [
+      -0.0,
+      -44.0
+     ],
+     [
+      3.333,
+      -43.788
+     ],
+     [
+      6.633,
+      -43.155
+     ],
+     [
+      9.87,
+      -42.105
+     ],
+     [
+      13.011,
+      -40.651
+     ],
+     [
+      16.027,
+      -38.805
+     ],
+     [
+      18.889,
+      -36.585
+     ],
+     [
+      21.569,
+      -34.012
+     ],
+     [
+      24.042,
+      -31.113
+     ],
+     [
+      26.282,
+      -27.913
+     ],
+     [
+      28.27,
+      -24.445
+     ],
+     [
+      29.985,
+      -20.741
+     ],
+     [
+      31.412,
+      -16.838
+     ],
+     [
+      32.536,
+      -12.773
+     ],
+     [
+      33.347,
+      -8.584
+     ],
+     [
+      33.836,
+      -4.313
+     ]
+    ]
+   },
+   "bevel": 0.5
+  },
+  "body": {
+   "type": "dome",
+   "rx": 28,
+   "ry": 14,
+   "rz": 36
+  },
+  "head": {
+   "type": "dome",
+   "rx": 15,
+   "ry": 11,
+   "rz": 12
+  },
+  "caseL": {
+   "type": "dome",
+   "rx": 31,
+   "ry": 20,
+   "rz": 38,
+   "side": -1
+  },
+  "caseR": {
+   "type": "dome",
+   "rx": 31,
+   "ry": 20,
+   "rz": 38,
+   "side": 1
+  },
+  "antenna": {
+   "type": "rod",
+   "r": 0.8,
+   "h": 20,
+   "tip": 1.6
+  }
+ },
+ "pieces": [
+  {
+   "id": "belly",
+   "name": {
+    "en": "belly plate",
+    "es": "placa del vientre"
+   },
+   "shape": "belly",
+   "material": "brass",
+   "finish": {
+    "type": "brushed",
+    "circular": true,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "pattern": "perlage"
+   },
+   "holes": [
+    {
+     "id": "b1",
+     "at": [
+      0.0,
+      16.0,
+      0.75
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "b2",
+     "at": [
+      0.0,
+      -2.0,
+      0.75
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "b3",
+     "at": [
+      0.0,
+      -20.0,
+      0.75
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "s1",
+     "at": [
+      -31.0,
+      0.0,
+      0.75
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "s2",
+     "at": [
+      31.0,
+      0.0,
+      0.75
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "f",
+     "at": [
+      0.0,
+      -38.0,
+      0.75
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    }
+   ],
+   "thickness": 1.5
+  },
+  {
+   "id": "legs1",
+   "name": {
+    "en": "leg bar",
+    "es": "barra de patas"
+   },
+   "shape": "leg",
+   "material": "blackened steel",
+   "finish": {
+    "type": "mirror"
+   },
+   "holes": [
+    {
+     "id": "h",
+     "at": [
+      0.0,
+      0.0,
+      0.6
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    }
+   ],
+   "thickness": 1.2
+  },
+  {
+   "id": "legs2",
+   "name": {
+    "en": "leg bar",
+    "es": "barra de patas"
+   },
+   "shape": "leg",
+   "material": "blackened steel",
+   "finish": {
+    "type": "mirror"
+   },
+   "holes": [
+    {
+     "id": "h",
+     "at": [
+      0.0,
+      0.0,
+      0.6
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    }
+   ],
+   "thickness": 1.2
+  },
+  {
+   "id": "legs3",
+   "name": {
+    "en": "leg bar",
+    "es": "barra de patas"
+   },
+   "shape": "leg",
+   "material": "blackened steel",
+   "finish": {
+    "type": "mirror"
+   },
+   "holes": [
+    {
+     "id": "h",
+     "at": [
+      0.0,
+      0.0,
+      0.6
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    }
+   ],
+   "thickness": 1.2
+  },
+  {
+   "id": "body",
+   "name": {
+    "en": "body",
+    "es": "cuerpo"
+   },
+   "shape": "body",
+   "material": "blackened steel",
+   "finish": {
+    "type": "mirror"
+   },
+   "holes": [
+    {
+     "id": "l1",
+     "at": [
+      -27.0,
+      0.0,
+      0.0
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "l2",
+     "at": [
+      27.0,
+      0.0,
+      0.0
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "p",
+     "at": [
+      0.0,
+      7.7,
+      30.0
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "fits": "pin1"
+    }
+   ]
+  },
+  {
+   "id": "head",
+   "name": {
+    "en": "head",
+    "es": "cabeza"
+   },
+   "shape": "head",
+   "material": "blackened steel",
+   "finish": {
+    "type": "mirror"
+   },
+   "holes": [
+    {
+     "id": "t",
+     "at": [
+      0.0,
+      11.0,
+      0.0
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "sL",
+     "at": [
+      -5.0,
+      7.3,
+      8.0
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "fits": "slot"
+    },
+    {
+     "id": "sR",
+     "at": [
+      5.0,
+      7.3,
+      8.0
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "fits": "slot"
+    }
+   ]
+  },
+  {
+   "id": "caseL",
+   "name": {
+    "en": "left wing case",
+    "es": "élitro izquierdo"
+   },
+   "shape": "caseL",
+   "material": "steel",
+   "finish": {
+    "type": "enamel",
+    "colour": "#9E1B22",
+    "second": "#121212",
+    "pattern": "spots",
+    "axis": [
+     0,
+     1,
+     0
+    ]
+   },
+   "holes": [
+    {
+     "id": "p",
+     "at": [
+      0.0,
+      10.8,
+      32.0
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "fits": "pin1"
+    }
+   ]
+  },
+  {
+   "id": "caseR",
+   "name": {
+    "en": "right wing case",
+    "es": "élitro derecho"
+   },
+   "shape": "caseR",
+   "material": "steel",
+   "finish": {
+    "type": "enamel",
+    "colour": "#9E1B22",
+    "second": "#121212",
+    "pattern": "spots",
+    "axis": [
+     0,
+     1,
+     0
+    ]
+   },
+   "holes": [
+    {
+     "id": "p",
+     "at": [
+      0.0,
+      10.8,
+      32.0
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "fits": "pin1"
+    }
+   ]
+  },
+  {
+   "id": "antL",
+   "name": {
+    "en": "antenna",
+    "es": "antena"
+   },
+   "shape": "antenna",
+   "material": "brass",
+   "finish": {
+    "type": "mirror"
+   },
+   "holes": []
+  },
+  {
+   "id": "antR",
+   "name": {
+    "en": "antenna",
+    "es": "antena"
+   },
+   "shape": "antenna",
+   "material": "brass",
+   "finish": {
+    "type": "mirror"
+   },
+   "holes": []
+  }
+ ],
+ "steps": [
+  {
+   "place": [
+    {
+     "part": "belly",
+     "pos": [
+      0.0,
+      8.75,
+      0.0
+     ],
+     "rot": [
+      -90.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "part": "legs1",
+     "pos": [
+      0.0,
+      7.4,
+      -16.0
+     ],
+     "rot": [
+      -90.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "part": "legs2",
+     "pos": [
+      0.0,
+      7.4,
+      2.0
+     ],
+     "rot": [
+      -90.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "part": "legs3",
+     "pos": [
+      0.0,
+      7.4,
+      20.0
+     ],
+     "rot": [
+      -90.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "fix": [
+    {
+     "fastener": "M2x4-ISO1207",
+     "holes": [
+      "belly.b1",
+      "legs1.h"
+     ]
+    },
+    {
+     "fastener": "M2x4-ISO1207",
+     "holes": [
+      "belly.b2",
+      "legs2.h"
+     ]
+    },
+    {
+     "fastener": "M2x4-ISO1207",
+     "holes": [
+      "belly.b3",
+      "legs3.h"
+     ]
+    }
+   ],
+   "view": [
+    30,
+    40
+   ]
+  },
+  {
+   "place": [
+    {
+     "part": "body",
+     "pos": [
+      0.0,
+      9.5,
+      0.0
+     ],
+     "rot": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "fix": [
+    {
+     "fastener": "M2x4-ISO1207",
+     "holes": [
+      "belly.s1",
+      "body.l1"
+     ]
+    },
+    {
+     "fastener": "M2x4-ISO1207",
+     "holes": [
+      "belly.s2",
+      "body.l2"
+     ]
+    }
+   ],
+   "view": [
+    -30,
+    35
+   ]
+  },
+  {
+   "place": [
+    {
+     "part": "head",
+     "pos": [
+      0.0,
+      9.5,
+      38.0
+     ],
+     "rot": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "fix": [
+    {
+     "fastener": "M2x12-ISO1207",
+     "holes": [
+      "head.t",
+      "belly.f"
+     ]
+    }
+   ],
+   "view": [
+    35,
+    25
+   ]
+  },
+  {
+   "place": [
+    {
+     "part": "caseL",
+     "pos": [
+      0.0,
+      9.5,
+      -2.0
+     ],
+     "rot": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "part": "caseR",
+     "pos": [
+      0.0,
+      9.5,
+      -2.0
+     ],
+     "rot": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "fix": [
+    {
+     "fastener": "pin1x8-ISO2341",
+     "holes": [
+      "caseL.p",
+      "caseR.p",
+      "body.p"
+     ]
+    }
+   ],
+   "view": [
+    -30,
+    45
+   ]
+  },
+  {
+   "place": [
+    {
+     "part": "antL",
+     "pos": [
+      -5.0,
+      16.8,
+      46.0
+     ],
+     "rot": [
+      90.0,
+      -20.0,
+      0.0
+     ]
+    },
+    {
+     "part": "antR",
+     "pos": [
+      5.0,
+      16.8,
+      46.0
+     ],
+     "rot": [
+      90.0,
+      20.0,
+      0.0
+     ]
+    }
+   ],
+   "fix": [
+    {
+     "tab": "antL",
+     "into": "head.sL",
+     "hinge": [
+      -5,
+      16.8,
+      46
+     ],
+     "axis": [
+      1,
+      0,
+      0
+     ],
+     "angle": -40
+    },
+    {
+     "tab": "antR",
+     "into": "head.sR",
+     "hinge": [
+      5,
+      16.8,
+      46
+     ],
+     "axis": [
+      1,
+      0,
+      0
+     ],
+     "angle": -40
+    }
+   ],
+   "view": [
+    40,
+    20
+   ]
+  }
+ ],
+ "motion": [
+  {
+   "type": "swing",
+   "parts": [
+    "caseL"
+   ],
+   "pivot": [
+    -2,
+    29.5,
+    0
+   ],
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "angle": -55,
+   "period": 3.5
+  },
+  {
+   "type": "swing",
+   "parts": [
+    "caseR"
+   ],
+   "pivot": [
+    2,
+    29.5,
+    0
+   ],
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "angle": 55,
+   "period": 3.5
+  }
+ ]
 }

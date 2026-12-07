@@ -66,20 +66,24 @@ object ManualArt {
 
         // whole model fits the page the same way on every step, so the steps line up
         var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
-        val screwMesh = Shapes.screw()
+        val fastMesh = HashMap<String, FloatArray>()
+        fun fastener(id: String): FloatArray? = fastMesh.getOrPut(id) {
+            val it = bp.hardware.items[id] ?: return null
+            if (it.type == "pin") Shapes.pin(it.diameter, it.length) else Shapes.screw(it.headD, it.headK, it.slotN, it.slotT, 2f, it.length).first
+        }
         for ((si, s) in bp.steps.withIndex()) {
             if (si > stepIndex) break
             for (pl in s.place) {
                 val piece = bp.byId.getValue(pl.part)
-                val mesh = Shapes.build(piece.shape)
+                val mesh = Shapes.build(piece.shape, piece.thickness)
                 val m = Mat4.placed(pl, bp.tabs[pl.part], 1f)
-                add(mesh, m, Metal.colour(piece.material), pale = si < stepIndex)
+                add(mesh, m, Metal.of(piece).colour, pale = si < stepIndex)
             }
-            for (f in s.fixes) if (f is Fix.Screw) add(screwMesh, screwMatrix(f, 0f), if (si < stepIndex) floatArrayOf(0.8f, 0.8f, 0.8f) else floatArrayOf(0.22f, 0.22f, 0.24f), pale = si < stepIndex)
+            for (f in s.fixes) if (f is Fix.Screw) fastener(f.fastener)?.let { add(it, screwMatrix(f, 0f), if (si < stepIndex) floatArrayOf(0.8f, 0.8f, 0.8f) else floatArrayOf(0.13f, 0.24f, 0.66f), pale = si < stepIndex) }
         }
         for (s in bp.steps) for (pl in s.place) {
             val m = Mat4.placed(pl, bp.tabs[pl.part], 1f)
-            val mesh = Shapes.build(bp.byId.getValue(pl.part).shape)
+            val pc = bp.byId.getValue(pl.part); val mesh = Shapes.build(pc.shape, pc.thickness)
             var i = 0
             while (i < mesh.size) {
                 val p = Mat4.point(m, mesh[i], mesh[i + 1], mesh[i + 2]); i += 6
@@ -112,7 +116,7 @@ object ManualArt {
 
         // the words: step number, what goes in, what gets fixed
         val title = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(60, 48, 36); textSize = 44f; typeface = Look.SERIF }
-        val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(96, 80, 60); textSize = 32f; typeface = Look.SERIF }
+        val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(96, 80, 60); textSize = 30f; typeface = Look.SANS }
         val lastLang = Words.lang; Words.lang = lang
         c.drawText(Words.stepOf(stepIndex + 1, bp.steps.size), 40f, 62f, title)
         val names = step.place.groupBy { bp.byId.getValue(it.part).name.of(lang) }.map { (n, l) -> if (l.size > 1) "${l.size} × $n" else n }
@@ -127,7 +131,7 @@ object ManualArt {
     /** where a tab's free end ends up, for its arrow */
     private fun tipOf(bp: Blueprint, t: Fix.Tab): FloatArray {
         val pl = bp.placementOf.getValue(t.part)
-        val mesh = Shapes.build(bp.byId.getValue(t.part).shape); val m = Mat4.placed(pl, t, 1f)
+        val pc = bp.byId.getValue(t.part); val mesh = Shapes.build(pc.shape, pc.thickness); val m = Mat4.placed(pl, t, 1f)
         var sx = 0f; var sy = 0f; var sz = 0f; var n = 0
         var i = 0; while (i < mesh.size) { val p = Mat4.point(m, mesh[i], mesh[i + 1], mesh[i + 2]); sx += p[0]; sy += p[1]; sz += p[2]; n++; i += 6 }
         return floatArrayOf(sx / n, sy / n, sz / n)

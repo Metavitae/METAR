@@ -81,7 +81,16 @@ class KitActivity : Activity() {
         val s = Stage(this, bp); stage = s
         glv = GLSurfaceView(this).apply {
             setEGLContextClientVersion(2); preserveEGLContextOnPause = true
-            setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+            // 4x multisampling for clean edges on fine metal parts; plain config if the phone refuses
+            setEGLConfigChooser { egl, display ->
+                fun pick(samples: Int): javax.microedition.khronos.egl.EGLConfig? {
+                    val attrs = intArrayOf(0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3021, 8, 0x3025, 16, 0x3040, 4,
+                        0x3032, if (samples > 0) 1 else 0, 0x3031, samples, 0x3038)   // RED GREEN BLUE ALPHA DEPTH, RENDERABLE=ES2, SAMPLE_BUFFERS, SAMPLES, NONE
+                    val out = arrayOfNulls<javax.microedition.khronos.egl.EGLConfig>(1); val n = IntArray(1)
+                    return if (egl.eglChooseConfig(display, attrs, out, 1, n) && n[0] > 0) out[0] else null
+                }
+                pick(4)?.also { diary("graphics: 4x multisampling") } ?: pick(0)!!.also { diary("graphics: no multisampling") }
+            }
             setRenderer(s); renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         }
         root.addView(glv, FrameLayout.LayoutParams(-1, -1))

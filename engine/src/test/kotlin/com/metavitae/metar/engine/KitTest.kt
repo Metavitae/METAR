@@ -8,7 +8,8 @@ import kotlin.math.abs
 
 class KitTest {
     private val ids = listOf("windmill", "ladybug", "lighthouse")
-    private fun kit(id: String) = Blueprint.parse(javaClass.classLoader.getResource("kits/$id.json")!!.readText())
+    private val hw = Hardware.parse(javaClass.classLoader.getResource("hardware.json")!!.readText())
+    private fun kit(id: String) = Blueprint.parse(javaClass.classLoader.getResource("kits/$id.json")!!.readText(), hw)
 
     @Test fun kitsAreSound() {
         val counts = mapOf("windmill" to 8, "ladybug" to 10, "lighthouse" to 12)
@@ -18,18 +19,21 @@ class KitTest {
             assertEquals("$id problems", emptyList<String>(), bp.check())
             assertEquals(counts[id], bp.pieces.size)
             assertTrue(bp.name.es.isNotBlank())
-            println("$id: ${bp.pieces.size} parts, ${bp.steps.size} steps, ${bp.steps.sumOf { it.fixes.size }} fixes")
+            assertEquals(2, bp.version)
+            println("$id: ${bp.pieces.size} parts, ${bp.steps.size} steps, ${bp.steps.sumOf { it.fixes.size }} fixes · hardware ${bp.hardwareList()}")
         }
     }
 
     @Test fun everyShapeMakesTriangles() {
         for (id in ids) for (p in kit(id).pieces) {
-            val m = Shapes.build(p.shape)
+            val m = Shapes.build(p.shape, p.thickness)
             assertTrue("${p.id} empty", m.size >= 18)
             assertEquals(0, m.size % 18)
             assertFalse("${p.id} has NaN", m.any { it.isNaN() })
         }
-        assertTrue(Shapes.screw().size > 18)
+        assertTrue(Shapes.screw().first.size > 18)
+        assertTrue(Shapes.pin(1.5f, 10f).size > 18)
+        assertTrue(Shapes.nut(4f, 1.6f, 1f).size > 18)
         assertTrue(Shapes.gear(20f, 12, 3f, 2f).size > 18)
     }
 
@@ -38,7 +42,7 @@ class KitTest {
             val bp = kit(id)
             for (p in bp.pieces) {
                 val pl = bp.placementOf.getValue(p.id)
-                val lo = Shapes.lowest(Shapes.build(p.shape), Mat4.placed(pl, bp.tabs[p.id], 1f))
+                val lo = Shapes.lowest(Shapes.build(p.shape, p.thickness), Mat4.placed(pl, bp.tabs[p.id], 1f))
                 assertTrue("$id ${p.id} goes ${lo}mm under the table", lo > -0.5f)
             }
         }
@@ -88,5 +92,35 @@ class KitTest {
         @Suppress("UNCHECKED_CAST") val m = Json.parse("""{"a": "faro é", "b": [1, -2.5e1, true, null]}""") as Map<String, Any?>
         assertEquals("faro é", m["a"])
         assertEquals(listOf(1.0, -25.0, true, null), m["b"])
+    }
+
+    @Test fun sheetsAreCutBevelledAndBent() {
+        // a plate with 4 windows: every window must stay open (no triangle covers a window's centre on the top face)
+        val windows = listOf(-10f to -10f, 10f to -10f, -10f to 10f, 10f to 10f).map { (x, y) -> Sheet.rect(6f, 6f, 0.5f, x, y) }
+        val m = Sheet.build(Sheet.rect(40f, 40f, 3f), windows, 2f, 0.4f, emptyList())
+        for ((cx, cy) in listOf(-10f to -10f, 10f to 10f)) {
+            var covered = false
+            var i = 0
+            while (i < m.size) {
+                if (m[i + 2] > 0.99f && m[i + 8] > 0.99f && m[i + 14] > 0.99f) {
+                    fun s(ax: Float, ay: Float, bx: Float, by: Float) = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+                    val d1 = s(m[i], m[i + 1], m[i + 6], m[i + 7]); val d2 = s(m[i + 6], m[i + 7], m[i + 12], m[i + 13]); val d3 = s(m[i + 12], m[i + 13], m[i], m[i + 1])
+                    if ((d1 > 0 && d2 > 0 && d3 > 0) || (d1 < 0 && d2 < 0 && d3 < 0)) covered = true
+                }
+                i += 18
+            }
+            assertFalse("window at $cx,$cy is covered", covered)
+        }
+        // a strip bent down 25° at both ends reaches below its middle
+        val bent = Sheet.build(Sheet.rect(96f, 4f, 2f), emptyList(), 1.2f, 0.3f, listOf(Sheet.Fold(floatArrayOf(32f, 2f), floatArrayOf(32f, -2f), -25f), Sheet.Fold(floatArrayOf(-32f, -2f), floatArrayOf(-32f, 2f), -25f)))
+        var lowZ = 0f; var i = 0; while (i < bent.size) { lowZ = minOf(lowZ, bent[i + 2]); i += 6 }
+        assertTrue("feet bend down: $lowZ", lowZ < -6f)
+    }
+
+    @Test fun holesHaveRealSizes() {
+        assertEquals(2.4f, hw.holeDiameter("M2")!!, 1e-4f)
+        assertEquals(2.2f, hw.holeDiameter("M2", "close")!!, 1e-4f)
+        assertEquals(3.6f, hw.holeDiameter("M3", "loose")!!, 1e-4f)
+        assertEquals(mapOf("M2x6-ISO1207" to 2, "M2x30-ISO1207" to 1, "pin1.5x16-ISO2341" to 1, "M2x4-ISO1207" to 4), kit("windmill").hardwareList())
     }
 }

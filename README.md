@@ -3,7 +3,8 @@
 A Kithe product for adults. Solo Android AR puzzle game: elegant metal model kits, built step by step from a
 manual, fully in AR on your real table.
 
-- `engine/` plain Kotlin: kit blueprints (`app/src/main/assets/kits/*.json`), parts made from code, step rules. `gradle :engine:test` checks every kit.
+- `engine/` plain Kotlin: kit blueprints v2 (`app/src/main/assets/kits/*.json`, real mm, sheet parts with cut-outs/bevels/folds, holes naming fasteners, joints) + the shared fastener catalogue `app/src/main/assets/hardware.json` (ISO 1207 / 2341 / 4032, ISO 273 hole sizes). `gradle :engine:test` checks every kit.
+- `tools/kitgen.py` writes the kit files from the designs (holes given on the finished model, turned into each part's own coordinates).
 - `app/` the Android app (Kotlin, Google ARCore, OpenGL ES 2).
 
 Phase 1: the photo anchor (the player photographs a patterned spot on the table; it becomes an ARCore

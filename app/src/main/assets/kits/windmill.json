@@ -1,34 +1,961 @@
 {
-  "id": "windmill", "name": {"en": "Windmill", "es": "Molino de viento"}, "family": "real", "parts": 8, "height": 150,
-  "shapes": {
-    "base":  {"type": "box", "w": 84, "h": 6, "d": 84},
-    "tower": {"type": "cyl", "r": 28, "r2": 18, "h": 92, "seg": 8},
-    "cap":   {"type": "cyl", "r": 23, "r2": 3, "h": 26, "seg": 8},
-    "hub":   {"type": "cyl", "r": 6, "h": 12, "seg": 16},
-    "sail":  {"type": "extrude", "t": 2, "points": [[-3,8],[3,8],[3,20],[11,22],[11,64],[-5,64],[-5,22],[-3,20]]}
+ "id": "windmill",
+ "version": 2,
+ "units": "mm",
+ "name": {
+  "en": "Windmill",
+  "es": "Molino de viento"
+ },
+ "family": "real",
+ "parts": 8,
+ "height": 171,
+ "shapes": {
+  "base": {
+   "type": "sheet",
+   "outline": {
+    "rect": [
+     84,
+     84,
+     6
+    ]
+   },
+   "cutouts": [
+    {
+     "circle": [
+      2.2,
+      -35,
+      -35
+     ]
+    },
+    {
+     "circle": [
+      2.2,
+      -35,
+      35
+     ]
+    },
+    {
+     "circle": [
+      2.2,
+      35,
+      -35
+     ]
+    },
+    {
+     "circle": [
+      2.2,
+      35,
+      35
+     ]
+    }
+   ],
+   "bevel": 0.8
   },
-  "pieces": [
-    {"id": "base",  "name": {"en": "base plate", "es": "placa base"}, "shape": "base", "material": "gunmetal", "finish": "brushed"},
-    {"id": "tower", "name": {"en": "tower", "es": "torre"}, "shape": "tower", "material": "steel", "finish": "brushed"},
-    {"id": "cap",   "name": {"en": "cap", "es": "tejado"}, "shape": "cap", "material": "copper", "finish": "polished"},
-    {"id": "hub",   "name": {"en": "hub", "es": "eje"}, "shape": "hub", "material": "brass", "finish": "polished"},
-    {"id": "sail1", "name": {"en": "sail", "es": "aspa"}, "shape": "sail", "material": "brass", "finish": "polished"},
-    {"id": "sail2", "name": {"en": "sail", "es": "aspa"}, "shape": "sail", "material": "brass", "finish": "polished"},
-    {"id": "sail3", "name": {"en": "sail", "es": "aspa"}, "shape": "sail", "material": "brass", "finish": "polished"},
-    {"id": "sail4", "name": {"en": "sail", "es": "aspa"}, "shape": "sail", "material": "brass", "finish": "polished"}
-  ],
-  "steps": [
-    {"place": [{"part": "base", "pos": [0,0,0]}, {"part": "tower", "pos": [0,6,0]}],
-     "fix": [{"screw": [-24,6,24]}, {"screw": [24,6,24]}], "view": [25, 35]},
-    {"place": [{"part": "cap", "pos": [0,98,0]}],
-     "fix": [{"screw": [0,124,0]}], "view": [25, 25]},
-    {"place": [{"part": "hub", "pos": [0,106,16], "rot": [90,0,0]}],
-     "fix": [{"screw": [0,112,22], "dir": [0,1,0]}], "view": [35, 15]},
-    {"place": [{"part": "sail1", "pos": [0,106,29], "rot": [0,0,0]}, {"part": "sail2", "pos": [0,106,29], "rot": [0,0,90]},
-               {"part": "sail3", "pos": [0,106,29], "rot": [0,0,180]}, {"part": "sail4", "pos": [0,106,29], "rot": [0,0,270]}],
-     "fix": [{"screw": [0,106,30], "dir": [0,0,1]}], "view": [20, 10]}
-  ],
-  "motion": [
-    {"type": "spin", "parts": ["hub", "sail1", "sail2", "sail3", "sail4"], "pivot": [0,106,0], "axis": [0,0,1], "speed": 60}
-  ]
+  "tower": {
+   "type": "cyl",
+   "r": 26,
+   "r2": 17,
+   "h": 90,
+   "seg": 8,
+   "bevel": 0.8,
+   "flange_r": 33,
+   "flange_h": 2.5
+  },
+  "cap": {
+   "type": "cyl",
+   "r": 22,
+   "r2": 4,
+   "h": 24,
+   "seg": 64,
+   "bevel": 0.6
+  },
+  "hub": {
+   "type": "sheet",
+   "outline": {
+    "circle": [
+     13
+    ]
+   },
+   "cutouts": [
+    {
+     "circle": [
+      1.6,
+      5.091,
+      5.091
+     ]
+    },
+    {
+     "circle": [
+      1.6,
+      -5.091,
+      5.091
+     ]
+    },
+    {
+     "circle": [
+      1.6,
+      -5.091,
+      -5.091
+     ]
+    },
+    {
+     "circle": [
+      1.6,
+      5.091,
+      -5.091
+     ]
+    }
+   ],
+   "bevel": 0.4
+  },
+  "sail": {
+   "type": "sheet",
+   "outline": {
+    "points": [
+     [
+      -2.5,
+      5
+     ],
+     [
+      2.5,
+      5
+     ],
+     [
+      2.5,
+      19
+     ],
+     [
+      12,
+      21
+     ],
+     [
+      12,
+      61
+     ],
+     [
+      10,
+      64
+     ],
+     [
+      7,
+      65.5
+     ],
+     [
+      -6,
+      65.5
+     ],
+     [
+      -6,
+      21
+     ],
+     [
+      -2.5,
+      19
+     ]
+    ]
+   },
+   "cutouts": [
+    {
+     "rect": [
+      3.7,
+      4.9,
+      0.35,
+      -2.75,
+      25.05
+     ]
+    },
+    {
+     "rect": [
+      3.7,
+      4.9,
+      0.35,
+      -2.75,
+      31.15
+     ]
+    },
+    {
+     "rect": [
+      3.7,
+      4.9,
+      0.35,
+      -2.75,
+      37.25
+     ]
+    },
+    {
+     "rect": [
+      3.7,
+      4.9,
+      0.35,
+      -2.75,
+      43.35
+     ]
+    },
+    {
+     "rect": [
+      3.7,
+      4.9,
+      0.35,
+      -2.75,
+      49.45
+     ]
+    },
+    {
+     "rect": [
+      3.7,
+      4.9,
+      0.35,
+      -2.75,
+      55.55
+     ]
+    },
+    {
+     "rect": [
+      4.1,
+      4.9,
+      0.35,
+      2.95,
+      25.05
+     ]
+    },
+    {
+     "rect": [
+      4.1,
+      4.9,
+      0.35,
+      2.95,
+      31.15
+     ]
+    },
+    {
+     "rect": [
+      4.1,
+      4.9,
+      0.35,
+      2.95,
+      37.25
+     ]
+    },
+    {
+     "rect": [
+      4.1,
+      4.9,
+      0.35,
+      2.95,
+      43.35
+     ]
+    },
+    {
+     "rect": [
+      4.1,
+      4.9,
+      0.35,
+      2.95,
+      49.45
+     ]
+    },
+    {
+     "rect": [
+      4.1,
+      4.9,
+      0.35,
+      2.95,
+      55.55
+     ]
+    },
+    {
+     "rect": [
+      4.1,
+      4.9,
+      0.35,
+      8.35,
+      25.05
+     ]
+    },
+    {
+     "rect": [
+      4.1,
+      4.9,
+      0.35,
+      8.35,
+      31.15
+     ]
+    },
+    {
+     "rect": [
+      4.1,
+      4.9,
+      0.35,
+      8.35,
+      37.25
+     ]
+    },
+    {
+     "rect": [
+      4.1,
+      4.9,
+      0.35,
+      8.35,
+      43.35
+     ]
+    },
+    {
+     "rect": [
+      4.1,
+      4.9,
+      0.35,
+      8.35,
+      49.45
+     ]
+    },
+    {
+     "rect": [
+      4.1,
+      4.9,
+      0.35,
+      8.35,
+      55.55
+     ]
+    }
+   ],
+   "bevel": 0.25
+  }
+ },
+ "pieces": [
+  {
+   "id": "base",
+   "name": {
+    "en": "base plate",
+    "es": "placa base"
+   },
+   "shape": "base",
+   "material": "blackened steel",
+   "finish": {
+    "type": "brushed",
+    "dir": [
+     1,
+     0,
+     0
+    ],
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "pattern": "cotes"
+   },
+   "holes": [
+    {
+     "id": "h1",
+     "at": [
+      -22.0,
+      -22.0,
+      1.5
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "h2",
+     "at": [
+      22.0,
+      -22.0,
+      1.5
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    }
+   ],
+   "thickness": 3
+  },
+  {
+   "id": "tower",
+   "name": {
+    "en": "tower",
+    "es": "torre"
+   },
+   "shape": "tower",
+   "material": "polished steel",
+   "finish": {
+    "type": "brushed",
+    "dir": [
+     0,
+     1,
+     0
+    ],
+    "axis": [
+     0,
+     1,
+     0
+    ]
+   },
+   "holes": [
+    {
+     "id": "f1",
+     "at": [
+      -22.0,
+      2.5,
+      22.0
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "f2",
+     "at": [
+      22.0,
+      2.5,
+      22.0
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "t",
+     "at": [
+      0.0,
+      90.0,
+      0.0
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "fits": "M2"
+    }
+   ]
+  },
+  {
+   "id": "cap",
+   "name": {
+    "en": "cap",
+    "es": "caperuza"
+   },
+   "shape": "cap",
+   "material": "rose copper",
+   "finish": {
+    "type": "mirror"
+   },
+   "holes": [
+    {
+     "id": "a",
+     "at": [
+      0.0,
+      24.0,
+      0.0
+     ],
+     "dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "s",
+     "at": [
+      0.0,
+      13.0,
+      12.25
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "pin1.5"
+    }
+   ]
+  },
+  {
+   "id": "hub",
+   "name": {
+    "en": "hub",
+    "es": "maza"
+   },
+   "shape": "hub",
+   "material": "brass",
+   "finish": {
+    "type": "brushed",
+    "circular": true,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "pattern": "sunburst"
+   },
+   "holes": [
+    {
+     "id": "c",
+     "at": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "pin1.5"
+    },
+    {
+     "id": "h1",
+     "at": [
+      0.0,
+      10.0,
+      1.0
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "h2",
+     "at": [
+      -10.0,
+      0.0,
+      1.0
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "h3",
+     "at": [
+      0.0,
+      -10.0,
+      1.0
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    },
+    {
+     "id": "h4",
+     "at": [
+      10.0,
+      0.0,
+      1.0
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    }
+   ],
+   "thickness": 2
+  },
+  {
+   "id": "sail1",
+   "name": {
+    "en": "sail",
+    "es": "aspa"
+   },
+   "shape": "sail",
+   "material": "polished steel",
+   "finish": {
+    "type": "brushed",
+    "dir": [
+     0,
+     1,
+     0
+    ],
+    "axis": [
+     0,
+     0,
+     1
+    ]
+   },
+   "holes": [
+    {
+     "id": "h",
+     "at": [
+      0.0,
+      10.0,
+      0.5
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    }
+   ],
+   "thickness": 1
+  },
+  {
+   "id": "sail2",
+   "name": {
+    "en": "sail",
+    "es": "aspa"
+   },
+   "shape": "sail",
+   "material": "polished steel",
+   "finish": {
+    "type": "brushed",
+    "dir": [
+     0,
+     1,
+     0
+    ],
+    "axis": [
+     0,
+     0,
+     1
+    ]
+   },
+   "holes": [
+    {
+     "id": "h",
+     "at": [
+      0.0,
+      10.0,
+      0.5
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    }
+   ],
+   "thickness": 1
+  },
+  {
+   "id": "sail3",
+   "name": {
+    "en": "sail",
+    "es": "aspa"
+   },
+   "shape": "sail",
+   "material": "polished steel",
+   "finish": {
+    "type": "brushed",
+    "dir": [
+     0,
+     1,
+     0
+    ],
+    "axis": [
+     0,
+     0,
+     1
+    ]
+   },
+   "holes": [
+    {
+     "id": "h",
+     "at": [
+      0.0,
+      10.0,
+      0.5
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    }
+   ],
+   "thickness": 1
+  },
+  {
+   "id": "sail4",
+   "name": {
+    "en": "sail",
+    "es": "aspa"
+   },
+   "shape": "sail",
+   "material": "polished steel",
+   "finish": {
+    "type": "brushed",
+    "dir": [
+     0,
+     1,
+     0
+    ],
+    "axis": [
+     0,
+     0,
+     1
+    ]
+   },
+   "holes": [
+    {
+     "id": "h",
+     "at": [
+      0.0,
+      10.0,
+      0.5
+     ],
+     "dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "fits": "M2"
+    }
+   ],
+   "thickness": 1
+  }
+ ],
+ "steps": [
+  {
+   "place": [
+    {
+     "part": "base",
+     "pos": [
+      0.0,
+      1.5,
+      0.0
+     ],
+     "rot": [
+      -90.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "part": "tower",
+     "pos": [
+      0.0,
+      3.0,
+      0.0
+     ],
+     "rot": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "fix": [
+    {
+     "fastener": "M2x6-ISO1207",
+     "holes": [
+      "tower.f1",
+      "base.h1"
+     ]
+    },
+    {
+     "fastener": "M2x6-ISO1207",
+     "holes": [
+      "tower.f2",
+      "base.h2"
+     ]
+    }
+   ],
+   "view": [
+    25,
+    35
+   ]
+  },
+  {
+   "place": [
+    {
+     "part": "cap",
+     "pos": [
+      0.0,
+      93.0,
+      0.0
+     ],
+     "rot": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "fix": [
+    {
+     "fastener": "M2x30-ISO1207",
+     "holes": [
+      "cap.a",
+      "tower.t"
+     ]
+    }
+   ],
+   "view": [
+    25,
+    25
+   ]
+  },
+  {
+   "place": [
+    {
+     "part": "hub",
+     "pos": [
+      0.0,
+      106.0,
+      25.0
+     ],
+     "rot": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "fix": [
+    {
+     "fastener": "pin1.5x16-ISO2341",
+     "holes": [
+      "hub.c",
+      "cap.s"
+     ]
+    }
+   ],
+   "view": [
+    35,
+    15
+   ]
+  },
+  {
+   "place": [
+    {
+     "part": "sail1",
+     "pos": [
+      0.0,
+      106.0,
+      26.5
+     ],
+     "rot": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "part": "sail2",
+     "pos": [
+      0.0,
+      106.0,
+      26.5
+     ],
+     "rot": [
+      0.0,
+      0.0,
+      90.0
+     ]
+    },
+    {
+     "part": "sail3",
+     "pos": [
+      0.0,
+      106.0,
+      26.5
+     ],
+     "rot": [
+      0.0,
+      0.0,
+      180.0
+     ]
+    },
+    {
+     "part": "sail4",
+     "pos": [
+      0.0,
+      106.0,
+      26.5
+     ],
+     "rot": [
+      0.0,
+      0.0,
+      270.0
+     ]
+    }
+   ],
+   "fix": [
+    {
+     "fastener": "M2x4-ISO1207",
+     "holes": [
+      "sail1.h",
+      "hub.h1"
+     ]
+    },
+    {
+     "fastener": "M2x4-ISO1207",
+     "holes": [
+      "sail2.h",
+      "hub.h2"
+     ]
+    },
+    {
+     "fastener": "M2x4-ISO1207",
+     "holes": [
+      "sail3.h",
+      "hub.h3"
+     ]
+    },
+    {
+     "fastener": "M2x4-ISO1207",
+     "holes": [
+      "sail4.h",
+      "hub.h4"
+     ]
+    }
+   ],
+   "view": [
+    20,
+    10
+   ]
+  }
+ ],
+ "motion": [
+  {
+   "type": "spin",
+   "parts": [
+    "hub",
+    "sail1",
+    "sail2",
+    "sail3",
+    "sail4"
+   ],
+   "pivot": [
+    0,
+    106,
+    0
+   ],
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "speed": 60
+  }
+ ]
 }

@@ -50,25 +50,26 @@ class MainActivity : Activity() {
     private fun showShelf() {
         val col = page()
         col.addView(logo())
-        col.addView(Look.text(this, Words.kits.uppercase(), 13f, Look.BRASS_DIM).apply { letterSpacing = 0.3f; setPadding(dp(4f), 0, 0, dp(8f)) })
+        col.addView(Look.text(this, Words.kits.uppercase(), 12f, Look.BRASS_DIM).apply { letterSpacing = 0.35f; setPadding(dp(6f), dp(8f), 0, dp(10f)) })
         val prefs = Kits.prefs(this)
+        col.addView(Look.rule(this), LinearLayout.LayoutParams(-1, 1))
         Kits.ORDER.forEachIndexed { i, id ->
             val bp = Kits.get(this, id)
             val run = KitRun(bp); prefs.getString("run_$id", null)?.let { run.load(it) }
             val started = run.stepIndex > 0 || run.placed.isNotEmpty()
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = Look.rounded(this@MainActivity, Color.rgb(32, 28, 24), 16f, Color.argb(90, 222, 190, 120))
-                setPadding(dp(18f), dp(14f), dp(18f), dp(14f))
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(6f), dp(22f), dp(6f), dp(22f))
                 setOnClickListener { open(id, fresh = run.done) }
             }
-            card.addView(Look.text(this, "${i + 1}  ·  ${bp.name.of(Words.lang)}", 22f, Look.PAPER))
+            row.addView(Look.text(this, "${i + 1}", 13f, Look.BRASS_DIM).apply { letterSpacing = 0.2f })
+            row.addView(Look.text(this, bp.name.of(Words.lang), 26f, Look.PAPER, serif = true))
             val status = when { run.done -> Words.built; started -> Words.resume + " · " + Words.stepOf(run.stepIndex + 1, bp.steps.size); else -> Words.start }
-            card.addView(Look.text(this, "${Words.familyOf(bp.family)} · ${Words.parts(bp.partCount)} · $status", 14f, Look.BRASS_DIM))
-            if (started && !run.done) card.addView(Look.text(this, Words.again, 14f, Look.BRASS).apply {
-                setPadding(0, dp(8f), 0, 0); setOnClickListener { open(id, fresh = true) }
+            row.addView(Look.text(this, "${Words.familyOf(bp.family)}  ·  ${Words.parts(bp.partCount)}  ·  $status", 13f, Look.BRASS_DIM).apply { letterSpacing = 0.04f })
+            if (started && !run.done) row.addView(Look.text(this, Words.again, 13f, Look.BRASS).apply {
+                setPadding(0, dp(10f), 0, 0); setOnClickListener { open(id, fresh = true) }
             })
-            col.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12f) })
+            col.addView(row, LinearLayout.LayoutParams(-1, -2))
+            col.addView(Look.rule(this), LinearLayout.LayoutParams(-1, 1))
         }
         col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         col.addView(Look.text(this, Words.language, 15f, Look.BRASS_DIM).apply {

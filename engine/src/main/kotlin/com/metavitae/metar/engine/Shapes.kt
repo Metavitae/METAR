@@ -37,14 +37,78 @@ object Shapes {
         fun out(): FloatArray = a.copyOf(n)
     }
 
-    fun build(s: Shape): FloatArray = when (s.type) {
+    /** t = the piece's sheet thickness (sheet parts and gears) */
+    fun build(s: Shape, t: Float = 0f): FloatArray = when (s.type) {
         "box" -> box(s.f("w", 10f), s.f("h", 10f), s.f("d", 10f))
-        "cyl" -> cyl(s.f("r", 5f), s.f("r2", s.f("r", 5f)), s.f("h", 10f), s.i("seg", 24), s.f("inner", 0f))
+        "cyl" -> {
+            val body = cylB(s.f("r", 5f), s.f("r2", s.f("r", 5f)), s.f("h", 10f), s.i("seg", 64), s.f("inner", 0f), s.f("bevel", 0f))
+            val fr = s.f("flange_r", 0f)
+            if (fr > 0f) body + cylB(fr, fr, s.f("flange_h", 2f), maxOf(s.i("seg", 64), 48), 0f, s.f("bevel", 0f).coerceAtMost(s.f("flange_h", 2f) * 0.3f)) else body
+        }
+        "rod" -> cyl(s.f("r", 1f), s.f("r", 1f), s.f("h", 10f), 20) + ball(s.f("tip", 0f).coerceAtLeast(0.01f)).also { b -> for (i in b.indices step 6) b[i + 1] += s.f("h", 10f) }
+        "sheet" -> Sheet.build(outline(s.raw("outline")), (s.raw("cutouts") as? List<*>)?.map { outline(it) } ?: emptyList(),
+            if (t > 0f) t else s.f("t", 1f), s.f("bevel", 0.3f), folds(s.raw("folds")))
         "extrude" -> extrude(s.points("points"), s.f("t", 2f))
-        "dome" -> dome(s.f("rx", 10f), s.f("ry", 10f), s.f("rz", 10f), s.i("side", 0))
-        "ball" -> ball(s.f("r", 5f))
-        "gear" -> gear(s.f("r", 10f), s.i("teeth", 12), s.f("t", 3f), s.f("hole", 0f))
+        "dome" -> dome(s.f("rx", 10f), s.f("ry", 10f), s.f("rz", 10f), s.i("side", 0), 56, 16)
+        "ball" -> ball(s.f("r", 5f), 32, 16)
+        "gear" -> { val m = s.f("module", 1f); val z = s.i("teeth", 12); gear(m * z / 2 + m, z, if (t > 0f) t else s.f("t", 3f), s.f("hole", 0f)) }
+        "nut" -> nut(s.f("s", 4f), s.f("m", 1.6f), s.f("hole", 1f))
         else -> error("unknown shape type ${s.type}")
+    }
+    /** an outline in a kit file: {"points": [[x,y]..]} | {"rect": [w, h, r, cx, cy]} | {"circle": [r, cx, cy]} */
+    @Suppress("UNCHECKED_CAST")
+    fun outline(o: Any?): List<FloatArray> {
+        val m = o as? Map<String, Any?> ?: return emptyList()
+        fun nums(k: String) = (m[k] as? List<Double>)?.map { it.toFloat() }
+        nums("rect")?.let { r -> return Sheet.rect(r[0], r[1], r.getOrElse(2) { 0f }, r.getOrElse(3) { 0f }, r.getOrElse(4) { 0f }) }
+        nums("circle")?.let { c -> return Sheet.circle(c[0], c.getOrElse(1) { 0f }, c.getOrElse(2) { 0f }) }
+        return (m["points"] as? List<List<Double>>)?.map { floatArrayOf(it[0].toFloat(), it[1].toFloat()) } ?: emptyList()
+    }
+    @Suppress("UNCHECKED_CAST")
+    fun folds(o: Any?): List<Sheet.Fold> = (o as? List<Map<String, Any?>>)?.map { f ->
+        val a = f["a"] as List<Double>; val b = f["b"] as List<Double>
+        Sheet.Fold(floatArrayOf(a[0].toFloat(), a[1].toFloat()), floatArrayOf(b[0].toFloat(), b[1].toFloat()), (f["angle"] as Double).toFloat())
+    } ?: emptyList()
+
+    /** a cylinder or cone whose top and bottom edges are bevelled (polished chamfers catch the light) */
+    fun cylB(r: Float, r2: Float, h: Float, seg: Int, inner: Float, bevel: Float): FloatArray {
+        val b = bevel.coerceIn(0f, minOf(h * 0.3f, minOf(r, if (r2 > 0.001f) r2 else r) * 0.3f))
+        if (b <= 0f || inner > 0f) return cyl(r, r2, h, seg, inner)
+        val m = Mesh(); val smooth = seg > 12
+        val rb = r + (r2 - r) * (b / h); val rt = r + (r2 - r) * ((h - b) / h)
+        val slope = (r - r2) / h; val sl = sqrt(1 + slope * slope)
+        val topR = if (r2 > 0.001f) r2 - b else 0f
+        for (i in 0 until seg) {
+            val a0 = (2 * PI * i / seg).toFloat(); val a1 = (2 * PI * (i + 1) / seg).toFloat()
+            val c0 = cos(a0); val s0 = sin(a0); val c1 = cos(a1); val s1 = sin(a1)
+            fun p(rad: Float, y: Float, c: Float, s: Float) = floatArrayOf(rad * c, y, rad * s)
+            fun ring(ra: Float, ya: Float, rb2: Float, yb: Float, nyA: Float, nhA: Float) {
+                // a band between two circles; nyA/nhA = the band's normal (up part, sideways part)
+                val q0 = p(ra, ya, c0, s0); val q1 = p(ra, ya, c1, s1); val q2 = p(rb2, yb, c1, s1); val q3 = p(rb2, yb, c0, s0)
+                if (smooth) {
+                    m.v(q0[0], q0[1], q0[2], c0 * nhA, nyA, s0 * nhA); m.v(q1[0], q1[1], q1[2], c1 * nhA, nyA, s1 * nhA); m.v(q2[0], q2[1], q2[2], c1 * nhA, nyA, s1 * nhA)
+                    m.v(q0[0], q0[1], q0[2], c0 * nhA, nyA, s0 * nhA); m.v(q2[0], q2[1], q2[2], c1 * nhA, nyA, s1 * nhA); m.v(q3[0], q3[1], q3[2], c0 * nhA, nyA, s0 * nhA)
+                } else m.quad(q0, q1, q2, q3, floatArrayOf((c0 + c1) / 2 * nhA, nyA, (s0 + s1) / 2 * nhA))
+            }
+            ring(r - b, 0f, rb, b, -0.7071f, 0.7071f)               // bottom chamfer
+            ring(rb, b, rt, h - b, slope / sl, 1f / sl)             // side
+            if (r2 > 0.001f) ring(rt, h - b, topR, h, 0.7071f, 0.7071f)   // top chamfer
+            m.flat(floatArrayOf(0f, 0f, 0f), p(r - b, 0f, c0, s0), p(r - b, 0f, c1, s1), floatArrayOf(0f, -1f, 0f))
+            if (r2 > 0.001f) m.flat(floatArrayOf(0f, h, 0f), p(topR, h, c0, s0), p(topR, h, c1, s1), floatArrayOf(0f, 1f, 0f))
+        }
+        return m.out()
+    }
+
+    /** an ISO 4032 style hex nut: across-flats s, height m, bevelled, with its threaded hole */
+    fun nut(s: Float, m: Float, hole: Float): FloatArray {
+        val r = s / sqrt(3f)
+        val hex = (0 until 6).map { val a = Math.toRadians(30.0 + 60 * it); floatArrayOf(r * cos(a).toFloat(), r * sin(a).toFloat()) }
+        val mesh = Mesh(); Sheet.slab(mesh, hex, listOf(Sheet.circle(hole, n = 20)), m, m * 0.15f)
+        val a = mesh.out()
+        // stand it up the y axis like the screws
+        val out = FloatArray(a.size)
+        for (i in a.indices step 6) { out[i] = a[i]; out[i + 1] = a[i + 2] + m / 2; out[i + 2] = -a[i + 1]; out[i + 3] = a[i + 3]; out[i + 4] = a[i + 5]; out[i + 5] = -a[i + 4] }
+        return out
     }
 
     fun box(w: Float, h: Float, d: Float): FloatArray {
@@ -114,6 +178,7 @@ object Shapes {
     fun earClip(pts: List<FloatArray>): List<Triple<FloatArray, FloatArray, FloatArray>> {
         val idx = pts.indices.toMutableList(); val out = ArrayList<Triple<FloatArray, FloatArray, FloatArray>>()
         fun cross(o: FloatArray, a: FloatArray, b: FloatArray) = (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+        fun same(p: FloatArray, q: FloatArray) = abs(p[0] - q[0]) < 1e-5f && abs(p[1] - q[1]) < 1e-5f
         fun inside(p: FloatArray, a: FloatArray, b: FloatArray, c: FloatArray) = cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0
         var guard = 0
         while (idx.size > 3 && guard++ < 10_000) {
@@ -122,7 +187,7 @@ object Shapes {
                 val ia = idx[(k + idx.size - 1) % idx.size]; val ib = idx[k]; val ic = idx[(k + 1) % idx.size]
                 val a = pts[ia]; val b = pts[ib]; val c = pts[ic]
                 if (cross(a, b, c) <= 0) continue
-                if (idx.any { it != ia && it != ib && it != ic && inside(pts[it], a, b, c) }) continue
+                if (idx.any { it != ia && it != ib && it != ic && !same(pts[it], a) && !same(pts[it], b) && !same(pts[it], c) && inside(pts[it], a, b, c) }) continue
                 out += Triple(a, b, c); idx.removeAt(k); cut = true; break
             }
             if (!cut) break
@@ -193,12 +258,37 @@ object Shapes {
         return m.out()
     }
 
-    /** a cheese-head screw standing up the y axis: head 0..1.8 mm (six flats, so its turning shows), shank 6 mm below */
-    fun screw(): FloatArray {
-        val head = cyl(2.6f, 2.3f, 1.8f, 6); val shank = cyl(1.1f, 1.1f, 6f, 10)
-        val out = FloatArray(head.size + shank.size)
-        head.copyInto(out); var o = head.size
-        for (i in shank.indices step 6) { shank.copyInto(out, o, i, i + 6); out[o + 1] -= 6f; o += 6 }
+    /**
+     * An ISO 1207 slotted cheese-head screw standing up the y axis: head of diameter dk and height k sits on y = 0,
+     * the slot (width n, depth tSlot) is cut across it, the shank (diameter d) goes down `length` mm.
+     * Returns the metal, and separately the slot's floor (drawn dark).
+     */
+    fun screw(dk: Float = 3.8f, k: Float = 1.3f, n: Float = 0.5f, tSlot: Float = 0.6f, d: Float = 2f, length: Float = 6f): Pair<FloatArray, FloatArray> {
+        val m = Mesh()
+        fun add(a: FloatArray, dy: Float = 0f) { for (i in a.indices step 6) m.v(a[i], a[i + 1] + dy, a[i + 2], a[i + 3], a[i + 4], a[i + 5]) }
+        add(cylB(dk / 2, dk / 2, k - tSlot, 48, 0f, 0f))
+        // the two halves of the head beside the slot, as bevelled D shapes, stood up the y axis
+        val r = dk / 2
+        for (sgn in intArrayOf(-1, 1)) {
+            val pts = ArrayList<FloatArray>()
+            val x0 = n / 2
+            val a0 = kotlin.math.asin((x0 / r).coerceIn(-1f, 1f))
+            for (i in 0..24) { val a = -PI / 2 + a0 + (PI - 2 * a0) * i / 24; pts += floatArrayOf(sgn * r * cos(a).toFloat(), r * sin(a).toFloat()) }
+            if (sgn < 0) pts.reverse()
+            val sm = Mesh(); Sheet.slab(sm, pts, emptyList(), tSlot, tSlot * 0.35f)
+            val a = sm.out()
+            for (i in a.indices step 6) m.v(a[i], a[i + 2] + (k - tSlot / 2), -a[i + 1], a[i + 3], a[i + 5], -a[i + 4])
+        }
+        add(cyl(d / 2 * 0.92f, d / 2 * 0.92f, length, 16), -length)
+        val floor = box(n, 0.02f, dk * 0.96f).also { for (i in it.indices step 6) it[i + 1] += k - tSlot }
+        return m.out() to floor
+    }
+    /** an ISO 2341 style clevis pin: domed head on y = 0, shank going down */
+    fun pin(d: Float, length: Float): FloatArray {
+        val head = dome(d, d * 0.45f, d, 0, 32, 8)
+        val shank = cyl(d / 2, d / 2, length, 20)
+        val out = FloatArray(head.size + shank.size); head.copyInto(out)
+        for (i in shank.indices step 6) { shank.copyInto(out, head.size + i, i, i + 6); out[head.size + i + 1] -= length }
         return out
     }
 
