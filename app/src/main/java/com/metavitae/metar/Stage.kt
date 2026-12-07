@@ -83,7 +83,8 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
             }
         """
         const val SHADOW_VS = "attribute vec2 p; uniform mat4 uMVP; varying vec2 v; void main(){ v = p; gl_Position = uMVP * vec4(p.x, 0.0, p.y, 1.0); }"
-        const val SHADOW_FS = "precision mediump float; varying vec2 v; uniform float uA; void main(){ float d = length(v); gl_FragColor = vec4(0.0, 0.0, 0.0, uA * (1.0 - smoothstep(0.35, 1.0, d))); }"
+        // soft contact shadow, or (uRing = 1) a hairline brass ring on the table marking where the model stands
+        const val SHADOW_FS = "precision mediump float; varying vec2 v; uniform float uA; uniform float uRing; uniform vec3 uC; void main(){ float d = length(v); float a = uRing > 0.5 ? (1.0 - smoothstep(0.0, 0.018, abs(d - 0.96))) : (1.0 - smoothstep(0.35, 1.0, d)); gl_FragColor = vec4(uC, uA * a); }"
         const val CAM_VS = "attribute vec2 p; attribute vec2 t; varying vec2 v; void main(){ v = t; gl_Position = vec4(p, 0.0, 1.0); }"
         const val CAM_FS = "#extension GL_OES_EGL_image_external : require\nprecision mediump float; varying vec2 v; uniform samplerExternalOES s; void main(){ gl_FragColor = vec4(texture2D(s, v).rgb, 1.0); }"
         const val STILL_FS = "precision mediump float; varying vec2 v; uniform sampler2D s; uniform float uDim; void main(){ gl_FragColor = vec4(texture2D(s, v).rgb * uDim, 1.0); }"
@@ -486,7 +487,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
                     if (holdFix >= 0 && hypot(x - holdX, y - holdY) > w * 0.09f) { a.diary("let go of ${fixName(holdFix)} (finger slid off) at %.0f%%".format((fixProgress[holdFix] ?: 0f) * 100)); holdFix = -1 }
                 }
                 UP, CANCEL -> {
-                    held?.let { if (it.state == 1) { a.diary("put ${it.part} back on the table (not near its spot)"); glideBack(it) } }
+                    held?.let { if (it.state == 1) releaseHeld(it, x, y) }
                     held = null
                     if (holdFix >= 0) { a.diary("let go of ${fixName(holdFix)} at %.0f%%".format((fixProgress[holdFix] ?: 0f) * 100)); holdFix = -1 }
                 }
@@ -507,13 +508,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         qSlerpInto(it.q, it.q, rq, 0.35f)
         val rc = Mat4.point(qMat(it.q), c[0], c[1], c[2])
         it.pos[0] = hit[0] - rc[0]; it.pos[1] = hit[1] - rc[1] + 6f; it.pos[2] = hit[2] - rc[2]
-        if (screenDist(spotCentre(near), x, y) < reach()) {
-            it.state = 2; it.t = 0f; it.spot = near.part
-            System.arraycopy(it.pos, 0, it.fromPos, 0, 3); System.arraycopy(it.q, 0, it.fromQ, 0, 4)
-            System.arraycopy(near.pos, 0, it.toPos, 0, 3); System.arraycopy(rq, 0, it.toQ, 0, 4)
-            a.diary("${it.part} glides into its spot (${near.part})")
-            held = null
-        }
+        if (screenDist(spotCentre(near), x, y) < reach()) { glideIn(it, near); a.diary("${it.part} glides into its spot (${near.part})") }
     }
     private fun freeSpots(part: String) = run.spotsFor(part).filter { s -> items.none { o -> o.state == 2 && o.spot == s.part } }
     private fun glideBack(it: Item) {
@@ -521,7 +516,23 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         System.arraycopy(it.pos, 0, it.fromPos, 0, 3); System.arraycopy(it.q, 0, it.fromQ, 0, 4)
         System.arraycopy(it.restPos, 0, it.toPos, 0, 3); System.arraycopy(it.restQ, 0, it.toQ, 0, 4)
     }
-    private fun reach() = w * 0.12f
+    private fun reach() = w * 0.14f
+    /** let go: near enough (a generous reach) it still glides in; otherwise back to its place on the table */
+    private fun releaseHeld(it: Item, x: Float, y: Float) {
+        val spots = freeSpots(it.part)
+        val near = spots.minByOrNull { s -> screenDist(spotCentre(s), x, y) }
+        val d = near?.let { s -> screenDist(spotCentre(s), x, y) } ?: Float.MAX_VALUE
+        val sp = near?.let { s -> project(spotCentre(s)) }
+        if (near != null && d < w * 0.24f) { glideIn(it, near); a.diary("let go of ${it.part} %.0f px from its spot: glides in".format(d)); return }
+        a.diary("put ${it.part} back on the table: let go at %.0f,%.0f, its spot is at %s (%.0f px away)".format(x, y, sp?.let { p -> "%.0f,%.0f".format(p[0], p[1]) } ?: "off screen", d))
+        glideBack(it)
+    }
+    private fun glideIn(it: Item, near: Placement) {
+        it.state = 2; it.t = 0f; it.spot = near.part
+        System.arraycopy(it.pos, 0, it.fromPos, 0, 3); System.arraycopy(it.q, 0, it.fromQ, 0, 4)
+        System.arraycopy(near.pos, 0, it.toPos, 0, 3); System.arraycopy(qFromMat(Mat4.euler(near.rot)), 0, it.toQ, 0, 4)
+        if (held === it) held = null
+    }
 
     private fun hands(now: Long, dt: Float) {
         // glides
@@ -672,6 +683,8 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA); GLES20.glDepthMask(false)
         val built = phase != Phase.SIZE && (run.placed.isNotEmpty() || run.done)
         if (built || phase == Phase.SIZE) shadow(0f, 0f, footR * 1.05f, 0.30f)
+        // 0.1.2 (founder test 12-07: the base never found its place): a hairline ring shows where the model stands
+        if (phase == Phase.BUILD) shadow(0f, 0f, footR * 1.1f, if (run.placed.isEmpty()) 0.85f else 0.35f, ring = true)
         for (it in items) { val c = it.centre(); shadow(c[0], c[2], 22f, 0.22f * (1f - min(1f, max(0f, it.pos[1]) / 60f))) }
         GLES20.glDepthMask(true); GLES20.glDisable(GLES20.GL_BLEND)
 
@@ -752,13 +765,15 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         fb.position(0)
     }
     private val shadowQuad = buf(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
-    private fun shadow(x: Float, z: Float, r: Float, alpha: Float) {
+    private fun shadow(x: Float, z: Float, r: Float, alpha: Float, ring: Boolean = false) {
         if (alpha <= 0.01f) return
         GLES20.glUseProgram(shadowProg)
         val local = Mat4.mul(Mat4.translate(x, 0.4f, z), Mat4.scale(r))
         Matrix.multiplyMM(worldM, 0, modelM, 0, local, 0); Matrix.multiplyMM(mvp, 0, vp, 0, worldM, 0)
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(shadowProg, "uMVP"), 1, false, mvp, 0)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(shadowProg, "uA"), alpha)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(shadowProg, "uRing"), if (ring) 1f else 0f)
+        if (ring) GLES20.glUniform3f(GLES20.glGetUniformLocation(shadowProg, "uC"), 0.87f, 0.75f, 0.47f) else GLES20.glUniform3f(GLES20.glGetUniformLocation(shadowProg, "uC"), 0f, 0f, 0f)
         val ap = GLES20.glGetAttribLocation(shadowProg, "p")
         shadowQuad.position(0); GLES20.glVertexAttribPointer(ap, 2, GLES20.GL_FLOAT, false, 0, shadowQuad); GLES20.glEnableVertexAttribArray(ap)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
