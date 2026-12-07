@@ -338,3 +338,218 @@ k.step(["prop", "spinner"], [screw("pin1.5x16-ISO2341", "prop.c", "engine.c"), p
 k.motion(type="spin", parts=["prop", "spinner"], pivot=[0, 40, 0], axis=[1, 0, 0], speed=540)
 k.motion(type="spin", parts=["wheelL", "wheelR"], pivot=[35, 11.94, 0], axis=[0, 0, 1], speed=-90)
 k.write()
+
+# ------------------------------------------------------------------ 30. Eagle in flight (120 parts)
+# A gliding eagle on a stand. Body: a keel with five formers slotted across it; twenty body scales tab into the
+# formers' rims. Each wing beats on one pin through a shoulder block: a spar pegged into the block, seven ribs
+# sliding over the spar, a trailing rail the rib tails tab into, twelve flight feathers and six coverts pressed
+# onto the rail and spar, four scapulars on the block. A tail plate slides through a slot in the keel and carries
+# twelve fanned feathers. The head turns on a pin above a neck block slotted onto the keel.
+k = Kit("eagle", "Eagle in flight", "Águila en vuelo", "animals", 180)
+CY = 150.0
+def ry_(x): v = 1 - ((x + 5) / 65) ** 2; return 22 * math.sqrt(max(v, 0))
+FST = [-45, -25, -5, 15, 35]
+def rz_(x): return 26.0 if x == 15 else ry_(x) * 0.95
+# stand
+k.shape("base", type="cyl", r=46, r2=42, h=8, seg=64, bevel=1.2)
+k.shape("rod", type="cyl", r=2.5, h=114, seg=24)
+k.shape("saddle", type="cyl", r=8, h=6, seg=48, bevel=0.6)
+k.shape("plaque", type="box", w=34, h=1.5, d=12)
+k.piece("base", "stand", "pedestal", "base", "gunmetal", {"type": "brushed", "circular": True, "axis": UP, "pattern": "sunburst"}, (0, 0, 0))
+k.piece("rod", "stand rod", "varilla", "rod", "brass", {"type": "mirror"}, (0, 8, 0))
+k.piece("plaque", "name plaque", "placa", "plaque", "brass", {"type": "brushed", "dir": [1, 0, 0], "axis": UP}, (0, 8, 32))
+k.piece("saddle", "saddle", "soporte", "saddle", "brass", {"type": "mirror"}, (0, 122, 0))
+k.feat("rod", "p", "peg", (0, 8, 0), d=5); k.feat("base", "s", "socket", (0, 8, 0), d=5.05)
+k.feat("plaque", "p", "peg", (0, 8, 32), d=3); k.feat("base", "q", "socket", (0, 8, 32), d=3.05)
+k.feat("rod", "top", "peg", (0, 122, 0), d=5); k.feat("saddle", "s", "socket", (0, 122, 0), d=5.05)
+# keel: side profile, neck tab forward, foot tab down into the saddle, a slot at the tail for the tail plate
+kp = []
+for i in range(0, 41):
+    a = math.pi * i / 40; x = -5 - 65 * math.cos(a); kp.append([round(x, 3), round(CY - ry_(x), 3)])
+bot = kp
+# insert foot tab near x=0 on the bottom
+pts = []
+for p in bot:
+    pts.append(p)
+pts = [p for p in pts if not (-5 <= p[0] <= 5)]
+idx = next(i for i, p in enumerate(pts) if p[0] > 5)
+pts[idx:idx] = [[-5, round(CY - ry_(-5), 3)], [-5, round(CY - ry_(0) - 3, 3)], [5, round(CY - ry_(0) - 3, 3)], [5, round(CY - ry_(5), 3)]]
+# neck tab at the front (x 58..70, y 148..156), then the top arc back to the tail with former notches from the top
+top = []
+for i in range(0, 41):
+    a = math.pi * i / 40; x = -5 + 65 * math.cos(a); top.append([round(x, 3), round(CY + ry_(x), 3)])
+top = [p for p in top if p[0] < 58]
+neck = [[58, 148], [70, 148], [70, 156], [58, 156]]
+tp = []
+for p in top:
+    for fx in sorted(FST, reverse=True):
+        if p[0] < fx + 0.85 and (not tp or tp[-1][0] >= fx + 0.85):
+            tp += [[fx + 0.85, round(CY + ry_(fx + 0.85), 3)], [fx + 0.85, CY], [fx - 0.85, CY], [fx - 0.85, round(CY + ry_(fx - 0.85), 3)]]
+    if not any(fx - 0.85 <= p[0] <= fx + 0.85 for fx in FST): tp.append(p)
+keel = [p for p in pts if p[0] < 58] + neck + tp
+k.shape("keel", type="sheet", bevel=0.25, outline={"points": keel}, cutouts=[rect(18.3, 1.7, -57, CY)] + [circ(3, x, CY - 9) for x in (-35, -15, 5, 25)])
+k.piece("keel", "keel", "quilla", "keel", "blackened steel", {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}, (0, 0, 0), thickness=2)
+k.feat("keel", "foot", "tab", (0, CY - ry_(0) - 1.5, 0), w=10, t=2); k.feat("saddle", "slot", "slot", (0, 128, 0), len=10.3, w=2.2)
+k.feat("keel", "neck", "tab", (64, 152, 0), w=8, t=2)
+k.feat("keel", "ts", "slot", (-57, CY, 0), len=18.3, w=1.7)
+# formers (cross sections), notched from the bottom over the keel, with slots in the rim for the scales
+SC_ANG = [50, 130, -50, -130]
+def scale_frame(fx, th):
+    r_y, r_z = ry_(fx), rz_(fx)
+    s = 1 - 2.0 / min(r_y, r_z)
+    c, sn = math.cos(math.radians(th)), math.sin(math.radians(th))
+    return (CY + r_y * c * s, r_z * sn * s), (-c, sn)   # point (y, z) and tangent (z, y) direction
+for n, fx in enumerate(FST):
+    r_y, r_z = ry_(fx), rz_(fx); h = 1.1
+    pts = []
+    for i in range(0, 65):
+        a = 2 * math.pi * i / 64
+        lx = -r_z * math.sin(a); ly = CY - r_y * math.cos(a)
+        pts.append([round(lx, 3), round(ly, 3)])
+    # bottom notch (local x in -h..h from the bottom up to CY)
+    pts = [p for p in pts if not (abs(p[0]) < h and p[1] < CY - r_y * 0.5)]
+    i0 = next(i for i, p in enumerate(pts) if p[0] < 0)   # first point after the bottom on the -x side
+    pts[i0:i0] = [[h, round(CY - r_y * math.sqrt(max(0, 1 - (h / r_z) ** 2)), 3)], [h, CY], [-h, CY], [-h, round(CY - r_y * math.sqrt(max(0, 1 - (h / r_z) ** 2)), 3)]]
+    cuts = []
+    for th in SC_ANG:
+        (py, pz), (tz, ty) = scale_frame(fx, th)
+        cx, cy = -pz, py; ux, uy = -tz, ty   # local tangent
+        L2, W2 = 4.3 / 2, 1.2 / 2; nx, ny = -uy, ux
+        cuts.append({"points": [[round(cx - ux * L2 - nx * W2, 3), round(cy - uy * L2 - ny * W2, 3)], [round(cx + ux * L2 - nx * W2, 3), round(cy + uy * L2 - ny * W2, 3)],
+                                [round(cx + ux * L2 + nx * W2, 3), round(cy + uy * L2 + ny * W2, 3)], [round(cx - ux * L2 + nx * W2, 3), round(cy - uy * L2 + ny * W2, 3)]]})
+    k.shape(f"former{n+1}", type="sheet", bevel=0.2, outline={"points": pts}, cutouts=cuts)
+    k.piece(f"former{n+1}", "former", "cuaderna", f"former{n+1}", "brass", {"type": "brushed", "circular": True, "axis": [0, 0, 1], "pattern": "perlage"}, (fx, 0, 0), (0, 90, 0), thickness=1.5)
+    k.feat("keel", f"n{n+1}", "notch", (fx, CY + 8, 0), w=1.7); k.feat(f"former{n+1}", "n", "notch", (fx, CY - 8, 0), w=2.2)
+for sd, zs in (("L", -1), ("R", 1)):
+    k.hole("former4", "p" + sd, (15, 159, 23 * zs), [1, 0, 0], "pin1.5")
+# body scales: two rows each side, one per former
+k.shape("scale", type="sheet", bevel=0.2, outline={"points": [[-8, -5], [3, -5], [4, -2], [7, -2], [7, 2], [4, 2], [3, 5], [-8, 5], [-11, 2.5], [-12, 0], [-11, -2.5]]})
+si = 0
+for n, fx in enumerate(FST):
+    for th in SC_ANG:
+        si += 1; (py, pz), _ = scale_frame(fx, th)
+        pid = f"scale{si}"
+        k.piece(pid, "body scale", "escama", "scale", "polished steel" if abs(th) < 90 else "brass", {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}, (fx - 6, round(py, 3), round(pz, 3)), (th - 90, 0, 0), thickness=1)
+        k.feat(pid, "tab", "tab", (fx, py, pz), w=4, t=1); k.feat(f"former{n+1}", f"s{SC_ANG.index(th)+1}", "slot", (fx, py, pz), len=4.3, w=1.2)
+# tail plate through the keel, twelve fanned tail feathers pegged on top
+TF = 12
+tcuts = [circ(0.775, -82 - 0 * i, 0) for i in range(0)]
+tail_sock = []
+for i in range(TF):
+    a = math.radians(-44 + 88 * i / (TF - 1)); tail_sock.append((round(-80 - 6 * math.cos(a), 3), round(6 * math.sin(a) * 2.2, 3)))
+k.shape("tailplate", type="sheet", bevel=0.2, outline={"points": [[-48, -4], [-48, 4], [-70, 8], [-90, 20], [-92, 0], [-90, -20], [-70, -8]]},
+        cutouts=[circ(0.775, x, -z) for x, z in tail_sock])
+k.piece("tailplate", "tail plate", "placa de cola", "tailplate", "blackened steel", {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}, (0, CY, 0), FLAT, thickness=1.5)
+k.feat("tailplate", "front", "tab", (-57, CY, 0), w=18, t=1.5)
+k.shape("tailfeather", type="sheet", bevel=0.2, outline={"points": [[2, 0], [0, 3.5], [-30, 4.5], [-44, 3], [-48, 0], [-44, -3], [-30, -4.5], [0, -3.5]]}, cutouts=[circ(0.6, -34, 0)])
+for i, (x, z) in enumerate(tail_sock):
+    yaw = -(-44 + 88 * i / (TF - 1)); pid = f"tail{i+1}"
+    k.piece(pid, "tail feather", "pluma de cola", "tailfeather", "polished steel" if i % 2 else "rose copper", {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}, (x, CY + 1.25 + 0.05 * i, z), (-90, yaw, 0), thickness=0.8)
+    k.feat(pid, "peg", "peg", (x, CY + 1, z), d=1.5); k.feat("tailplate", f"s{i+1}", "socket", (x, CY, z), d=1.55)
+# neck and head
+k.shape("neck", type="box", w=14, h=10, d=12)
+k.shape("collar", type="cyl", r=7, h=4, seg=48, bevel=0.5)
+hp = [[-6, 0], [6, 0], [12, 3], [16, 6], [19, 5], [21, 2], [20, -2], [18, -1], [17, 2], [13, 2], [12, 4], [8, 8], [2, 10], [-4, 9], [-8, 5]]
+k.shape("headside", type="sheet", bevel=0.3, outline={"points": hp}, cutouts=[circ(1.4, 7, 6)])
+k.shape("eye", type="ball", r=1.8)
+k.shape("ruff", type="sheet", bevel=0.2, outline={"points": [[0, -3], [9, -2], [12, 0], [9, 2], [0, 3], [-2, 0]]})
+k.piece("neck", "neck block", "bloque del cuello", "neck", "gunmetal", {"type": "satin"}, (66, 147, 0))
+k.piece("collar", "head collar", "collar de la cabeza", "collar", "brass", {"type": "mirror"}, (66, 157, 0))
+k.piece("headL", "head side", "lado de la cabeza", "headside", "polished steel", {"type": "mirror"}, (62, 161, -2.5), thickness=1.5)
+k.piece("headR", "head side", "lado de la cabeza", "headside", "polished steel", {"type": "mirror"}, (62, 161, 2.5), thickness=1.5)
+for sd, zs in (("L", -1), ("R", 1)):
+    k.piece("eye" + sd, "eye", "ojo", "eye", "steel", {"type": "enamel", "colour": "#E2A422"}, (69, 167, 4.2 * zs))
+    k.feat("eye" + sd, "peg", "peg", (69, 167, 3.3 * zs), d=1.5); k.feat("head" + sd, "e", "socket", (69, 167, 2.5 * zs), d=1.55)
+    k.feat("head" + sd, "p", "peg", (64, 161, 2.5 * zs), d=2); k.feat("collar", "s" + sd, "socket", (64, 161, 2.5 * zs), d=2.05)
+for i, zz in enumerate((-5, 0, 5)):
+    pid = f"ruff{i+1}"
+    k.piece(pid, "neck feather", "pluma del cuello", "ruff", "rose copper", {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}, (58, 156.5, zz), (-90, 180, 0), thickness=0.8)
+    k.feat(pid, "peg", "peg", (60, 156.5, zz), d=1.5); k.feat("neck", f"s{i+1}", "socket", (60, 157, zz), d=1.55)
+k.feat("neck", "slot", "slot", (64, 152, 0), len=8.3, w=2.2)
+k.hole("collar", "p", (66, 161, 0), UP, "pin1.5"); k.hole("neck", "p", (66, 152, 0), UP, "pin1.5")
+# legs tucked under, with talons
+k.shape("leg", type="sheet", bevel=0.25, outline={"points": [[-22, 0], [-26, -2], [-28, -10], [-34, -16], [-38, -15], [-32, -8], [-29, 2], [-23, 4]]})
+k.shape("talon", type="ball", r=3.2)
+for sd, zs in (("L", -1), ("R", 1)):
+    k.piece("leg" + sd, "leg", "pata", "leg", "blackened steel", {"type": "mirror"}, (0, CY - 14, 7 * zs), thickness=1.5)
+    k.piece("talon" + sd, "talon", "garra", "talon", "brass", {"type": "mirror"}, (-36, CY - 30, 7 * zs))
+    k.feat("leg" + sd, "tab", "tab", (-25, CY - 13, 7 * zs), w=4, t=1.5); k.feat("former2", "l" + sd, "slot", (-25, CY - 13, 7 * zs), len=4.3, w=1.7)
+    k.feat("leg" + sd, "peg", "peg", (-36, CY - 30, 7 * zs), d=2); k.feat("talon" + sd, "s", "socket", (-36, CY - 30, 7 * zs), d=2.05)
+# former2 needs real leg slots: add them to its cutouts
+for sh in (k.d["shapes"]["former2"],):
+    for zs in (-1, 1):
+        sh["cutouts"].append(rect(1.7, 4.3, -(7 * zs), CY - 13))
+# wings
+RIBZ = [34, 50, 66, 82, 98, 114, 130]; COVZ = [42, 58, 74, 90, 106, 122]
+FEAZ = [round(28 + 11 * i, 2) for i in range(12)]
+def lo_w(x): return 158.2
+def up_w(x): return 158.2 + 5.5 * max(0.0, math.sin(math.pi * (20 - x) / 42)) ** 0.7
+rib = [[-22, lo_w(-22)], [-20, lo_w(-20)], [-20, 156.5], [-17, 156.5], [-17, lo_w(-17)], [20, lo_w(20)]]
+for x in [19, 16, 12, 6, 0, -6, -12, -18, -21]: rib.append([x, round(up_w(x), 3)])
+k.shape("wrib", type="sheet", bevel=0.15, outline={"points": rib}, cutouts=[rect(10.3, 1.7, 5, 160)])
+k.shape("block", type="box", w=25, h=6, d=14)
+k.shape("spar", type="sheet", bevel=0.2, outline={"rect": [10, 128, 1, 0, 0]}, cutouts=[circ(0.775, 0, -(z - 86)) for z in COVZ])
+k.shape("rail", type="sheet", bevel=0.2, outline={"rect": [10, 126, 1, 0, 0]},
+        cutouts=[rect(3.3, 1.2, 0.5, -(z - 88)) for z in RIBZ] + [circ(0.775, -3, -(z - 88)) for z in FEAZ])
+k.shape("covert", type="sheet", bevel=0.2, outline={"points": [[6, 0], [3, 5], [-10, 6], [-16, 0], [-10, -6], [3, -5]]})
+k.shape("scapular", type="sheet", bevel=0.2, outline={"points": [[4, 0], [2, 3], [-16, 3.2], [-20, 0], [-16, -3.2], [2, -3]]})
+def feather_shape(L): return {"type": "sheet", "bevel": 0.2, "outline": {"points": [[3, 0], [1, 4.5], [-L * 0.6, 5.5], [-L * 0.9, 3.5], [-L, 0], [-L * 0.9, -3.5], [-L * 0.6, -5.5], [1, -4.5]]}, "cutouts": [circ(0.5, -L * 0.75, 0)]}
+FL = [34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56]
+for i, L in enumerate(FL): k.d["shapes"][f"feather{i+1}"] = feather_shape(L)
+wing_parts = {"L": [], "R": []}
+for sd, zs in (("L", -1), ("R", 1)):
+    W = wing_parts[sd]
+    def add(pid, *a, **kw): k.piece(pid, *a, **kw); W.append(pid)
+    add("block" + sd, "shoulder block", "bloque del hombro", "block", "gunmetal", {"type": "satin"}, (0.5, 156, 23 * zs))
+    add("spar" + sd, "wing spar", "larguero del ala", "spar", "blackened steel", {"type": "brushed", "dir": [0, 0, 1], "axis": [0, 0, 1]}, (5, 160, 86 * zs), FLAT, thickness=1.5)
+    k.hole("block" + sd, "p", (13, 159, 23 * zs), [1, 0, 0], "pin1.5")
+    for j, zz in enumerate((19, 27)):
+        k.feat("spar" + sd, f"p{j+1}", "peg", (5, 159.25, zz * zs), d=2); k.feat("block" + sd, f"s{j+1}", "socket", (5, 162, zz * zs), d=2.05)
+    k.d["shapes"]["spar"]["outline"] = {"rect": [10, 136, 1, 0, 4 * 0]}
+    for j, z in enumerate(RIBZ):
+        pid = f"rib{sd}{j+1}"; add(pid, "wing rib", "costilla del ala", "wrib", "polished steel", {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}, (0, 0, z * zs), thickness=1)
+        k.feat(pid, "s", "notch", (5, 160, z * zs), w=1.7)
+        k.feat(pid, "tail", "tab", (-18.5, 157.2, z * zs), w=3, t=1); k.feat("rail" + sd, f"r{j+1}", "slot", (-18.5, 157.25, z * zs), len=3.3, w=1.2) if False else None
+    add("rail" + sd, "trailing rail", "riel de salida", "rail", "blackened steel", {"type": "brushed", "dir": [0, 0, 1], "axis": [0, 0, 1]}, (-19, 157.25, 88 * zs), FLAT, thickness=1.5)
+    for j, z in enumerate(RIBZ): k.feat("rail" + sd, f"r{j+1}", "slot", (-18.5, 157.25, z * zs), len=3.3, w=1.2)
+    for j, z in enumerate(COVZ):
+        pid = f"cov{sd}{j+1}"; add(pid, "covert feather", "pluma cobertera", "covert", "rose copper", {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}, (5, 161.4, z * zs), (-90, 0, 0), thickness=0.8)
+        k.feat(pid, "peg", "peg", (5, 161, z * zs), d=1.5); k.feat("spar" + sd, f"c{j+1}", "socket", (5, 160, z * zs), d=1.55)
+    for j, z in enumerate((17, 21, 25, 29)):
+        pid = f"scap{sd}{j+1}"; add(pid, "shoulder feather", "pluma del hombro", "scapular", "brass", {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}, (-4, 162.4, z * zs), (-90, 0, 0), thickness=0.8)
+        k.feat(pid, "peg", "peg", (-4, 162.2, z * zs), d=1.5); k.feat("block" + sd, f"c{j+1}", "socket", (-4, 162, z * zs), d=1.55)
+    for j, z in enumerate(FEAZ):
+        yaw = 22 * (j / 11) ** 1.5 * (-zs)
+        pid = f"fea{sd}{j+1}"; add(pid, "flight feather", "pluma de vuelo", f"feather{j+1}", "polished steel" if j % 3 else "blackened steel", {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}, (-22, 156.1 - 0.06 * j, z * zs), (-90, yaw, 0), thickness=0.8)
+        k.feat(pid, "peg", "peg", (-22, 156.5, z * zs), d=1.5); k.feat("rail" + sd, f"f{j+1}", "socket", (-22, 157.25, z * zs), d=1.55)
+# the spar shape is shared by both wings and centred on its piece
+k.d["shapes"]["spar"] = {"type": "sheet", "bevel": 0.2, "outline": {"rect": [10, 136, 1, 0, 0]}, "cutouts": [circ(0.775, 0, -(z - 86)) for z in COVZ]}
+k.d["shapes"]["rail"] = {"type": "sheet", "bevel": 0.2, "outline": {"rect": [10, 128, 1, 0, 0]},
+                          "cutouts": [rect(3.3, 1.2, 0.5, -(z - 88)) for z in RIBZ] + [circ(0.775, -3, -(z - 88)) for z in FEAZ]}
+# steps
+k.step(["base", "rod", "plaque"], [push("rod", [0, -14, 0], J("peg", "rod.p", "base.s"))], [25, 30], joints=[J("peg", "plaque.p", "base.q")])
+k.step(["saddle", "keel"], [], [30, 20], joints=[J("peg", "rod.top", "saddle.s"), J("slot", "keel.foot", "saddle.slot")])
+k.step([f"former{i+1}" for i in range(5)], [], [35, 30], joints=[J("cross", f"keel.n{i+1}", f"former{i+1}.n") for i in range(5)])
+k.step(["neck", "tailplate"], [push("tailplate", [0, 0, -40], J("slot", "tailplate.front", "keel.ts"))], [30, 25], joints=[J("slot", "keel.neck", "neck.slot")])
+k.step(["collar", "headL", "headR"], [screw("pin1.5x10-ISO2341", "collar.p", "neck.p")], [40, 15], joints=[J("peg", "headL.p", "collar.sL"), J("peg", "headR.p", "collar.sR")])
+k.step(["eyeL", "eyeR", "ruff1", "ruff2", "ruff3"], [push("eyeL", [0, 0, 4], J("peg", "eyeL.peg", "headL.e")), push("eyeR", [0, 0, -4], J("peg", "eyeR.peg", "headR.e"))], [50, 15],
+       joints=[J("peg", f"ruff{i+1}.peg", f"neck.s{i+1}") for i in range(3)])
+k.step(["legL", "legR", "talonL", "talonR"], [push("talonL", [0, 6, 0], J("peg", "legL.peg", "talonL.s")), push("talonR", [0, 6, 0], J("peg", "legR.peg", "talonR.s"))], [30, -20],
+       joints=[J("slot", "legL.tab", "former2.lL"), J("slot", "legR.tab", "former2.lR")])
+sc_ids = [f"scale{i+1}" for i in range(20)]
+def sc_j(ids): return [J("slot", f"{pid}.tab", f"former{(int(pid[5:]) - 1) // 4 + 1}.s{(int(pid[5:]) - 1) % 4 + 1}") for pid in ids]
+k.step(sc_ids[:10], [], [-30, 35], joints=sc_j(sc_ids[:10]))
+k.step(sc_ids[10:], [], [30, 35], joints=sc_j(sc_ids[10:]))
+k.step([f"tail{i+1}" for i in range(TF)], [], [-60, 50], joints=[J("peg", f"tail{i+1}.peg", f"tailplate.s{i+1}") for i in range(TF)])
+for sd in ("L", "R"):
+    W = wing_parts[sd]
+    k.step(["block" + sd, "spar" + sd] + [f"rib{sd}{j+1}" for j in range(7)], [screw("pin1.5x16-ISO2341", "block" + sd + ".p", "former4.p" + sd)], [-35 if sd == "L" else 35, 45],
+           joints=[J("peg", f"spar{sd}.p1", f"block{sd}.s1"), J("peg", f"spar{sd}.p2", f"block{sd}.s2")] + [J("slide", f"rib{sd}{j+1}.s", "spar" + sd) for j in range(7)])
+    k.step(["rail" + sd] + [f"cov{sd}{j+1}" for j in range(6)] + [f"scap{sd}{j+1}" for j in range(4)], [], [-35 if sd == "L" else 35, 55],
+           joints=[J("slot", f"rib{sd}{j+1}.tail", f"rail{sd}.r{j+1}") for j in range(7)] + [J("peg", f"cov{sd}{j+1}.peg", f"spar{sd}.c{j+1}") for j in range(6)] +
+                  [J("peg", f"scap{sd}{j+1}.peg", f"block{sd}.c{j+1}") for j in range(4)])
+    k.step([f"fea{sd}{j+1}" for j in range(12)], [], [-35 if sd == "L" else 35, 60], joints=[J("peg", f"fea{sd}{j+1}.peg", f"rail{sd}.f{j+1}") for j in range(12)])
+k.motion(type="swing", parts=wing_parts["L"], pivot=[0, 159, -23], axis=[1, 0, 0], angle=24, period=1.8)
+k.motion(type="swing", parts=wing_parts["R"], pivot=[0, 159, 23], axis=[1, 0, 0], angle=-24, period=1.8)
+k.motion(type="swing", parts=["collar", "headL", "headR", "eyeL", "eyeR"], pivot=[66, 0, 0], axis=[0, 1, 0], angle=40, period=5)
+k.write()

@@ -7,12 +7,12 @@ import org.junit.Test
 import kotlin.math.abs
 
 class KitTest {
-    private val ids = listOf("windmill", "ladybug", "lighthouse", "skylark")
+    private val ids = listOf("windmill", "ladybug", "lighthouse", "skylark", "eagle")
     private val hw = Hardware.parse(javaClass.classLoader.getResource("hardware.json")!!.readText())
     private fun kit(id: String) = Blueprint.parse(javaClass.classLoader.getResource("kits/$id.json")!!.readText(), hw)
 
     @Test fun kitsAreSound() {
-        val counts = mapOf("windmill" to 12, "ladybug" to 10, "lighthouse" to 12, "skylark" to 27)
+        val counts = mapOf("windmill" to 12, "ladybug" to 10, "lighthouse" to 12, "skylark" to 27, "eagle" to 120)
         for (id in ids) {
             val bp = kit(id)
             assertEquals(id, bp.id)

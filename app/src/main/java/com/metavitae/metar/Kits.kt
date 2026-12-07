@@ -6,7 +6,7 @@ import com.metavitae.metar.engine.Hardware
 
 /** the kit shelf, easiest first; each kit is one blueprint file in assets/kits */
 object Kits {
-    val ORDER = listOf("windmill", "ladybug", "lighthouse", "skylark")
+    val ORDER = listOf("windmill", "ladybug", "lighthouse", "skylark", "eagle")
     private val cache = HashMap<String, Blueprint>()
     private var hw: Hardware? = null
     /** the shared fastener catalogue (assets/hardware.json) */
