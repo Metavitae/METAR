@@ -11,6 +11,8 @@ object Words {
     val start get() = t("Start", "Empezar")
     val resume get() = t("Continue", "Continuar")
     val again get() = t("Start over", "Empezar de nuevo")
+    val restartAsk get() = t("Start this kit over from the first step?", "¿Empezar este kit de nuevo desde el primer paso?")
+    val keepBuilding get() = t("Keep building", "Seguir armando")
     val built get() = t("Built", "Construido")
     fun stepOf(i: Int, n: Int) = t("Step $i of $n", "Paso $i de $n")
     val language get() = t("Español", "English")

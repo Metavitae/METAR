@@ -223,6 +223,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         controls()
     }
     /** the card each model phase normally shows (after the lost-table card goes away) */
+    fun reshowCard() = phaseCard()
     private fun phaseCard() {
         when (phase) {
             Phase.SIZE -> a.message(Words.size, null, Words.startBuilding to { post { if (phase == Phase.SIZE) enter(if (run.done) Phase.DONE else Phase.BUILD) } })

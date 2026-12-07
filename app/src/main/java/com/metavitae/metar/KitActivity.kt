@@ -1,5 +1,6 @@
 package com.metavitae.metar
 
+import android.content.Intent
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
@@ -30,6 +31,8 @@ class KitActivity : Activity() {
     private lateinit var card: LinearLayout
     private lateinit var shutter: View
     private lateinit var freeze: TextView
+    private lateinit var restart: TextView
+    private var restarting = false
     private lateinit var switch: TextView
     private var manualBig = false
     private var installAsked = false
@@ -61,6 +64,7 @@ class KitActivity : Activity() {
             setOnClickListener { stage?.takePhoto(); isEnabled = false }
         }
         freeze = Look.button(this, Words.freeze) { stage?.toggleFreeze() }.apply { visibility = View.GONE; textSize = 15f }
+        restart = Look.button(this, Words.again) { askRestart() }.apply { textSize = 13f }
         switch = Look.button(this, Words.switchOff) { stage?.toggleSwitch() }.apply { visibility = View.GONE }
 
         val st = runCatching { ArCoreApk.getInstance().checkAvailability(this) }.getOrDefault(ArCoreApk.Availability.UNSUPPORTED_DEVICE_NOT_CAPABLE)
@@ -98,6 +102,7 @@ class KitActivity : Activity() {
         root.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { leftMargin = dp(22f); rightMargin = dp(22f); bottomMargin = dp(140f) })
         root.addView(shutter, FrameLayout.LayoutParams(dp(78f), dp(78f), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(44f) })
         root.addView(freeze, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(18f); bottomMargin = dp(28f) })
+        root.addView(restart, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { leftMargin = dp(14f); topMargin = dp(40f) })
         root.addView(switch, FrameLayout.LayoutParams(dp(150f), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(40f) })
         val scale = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(d: ScaleGestureDetector): Boolean { s.scaleBy(d.scaleFactor); return true }
@@ -146,7 +151,15 @@ class KitActivity : Activity() {
     fun buzzTwice() {
         runCatching { getSystemService(Vibrator::class.java).vibrate(VibrationEffect.createWaveform(longArrayOf(0, 25, 90, 40), -1)) }
     }
-    fun saveRun(s: String) { Kits.prefs(this).edit().putString(Kits.runKey(this, kitId), s).apply() }
+    fun saveRun(s: String) { if (!restarting) Kits.prefs(this).edit().putString(Kits.runKey(this, kitId), s).apply() }
+    /** start this kit over from step 1 (asks first; the table photo is taken again) */
+    private fun askRestart() {
+        message(Words.restartAsk, null, Words.again to {
+            diary("started the kit over"); restarting = true
+            Kits.prefs(this).edit().remove(Kits.runKey(this, kitId)).apply()
+            finish(); startActivity(Intent(this, KitActivity::class.java).putExtra("kit", kitId))
+        }, Words.keepBuilding to { stage?.reshowCard() })
+    }
     fun savedRun(): String? = Kits.prefs(this).getString(Kits.runKey(this, kitId), null)
 
     /** the calm card in the middle: words, an optional photo, up to two buttons */

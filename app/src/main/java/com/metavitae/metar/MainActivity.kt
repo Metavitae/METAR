@@ -65,9 +65,8 @@ class MainActivity : Activity() {
             row.addView(Look.text(this, bp.name.of(Words.lang), 26f, Look.PAPER, serif = true))
             val status = when { run.done -> Words.built; started -> Words.resume + " · " + Words.stepOf(run.stepIndex + 1, bp.steps.size); else -> Words.start }
             row.addView(Look.text(this, "${Words.familyOf(bp.family)}  ·  ${Words.parts(bp.partCount)}  ·  $status", 13f, Look.BRASS_DIM).apply { letterSpacing = 0.04f })
-            if (started && !run.done) row.addView(Look.text(this, Words.again, 13f, Look.BRASS).apply {
-                setPadding(0, dp(10f), 0, 0); setOnClickListener { open(id, fresh = true) }
-            })
+            if (started || run.done) row.addView(Look.button(this, Words.again) { open(id, fresh = true) }.apply { textSize = 14f },
+                LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12f) })
             col.addView(row, LinearLayout.LayoutParams(-1, -2))
             col.addView(Look.rule(this), LinearLayout.LayoutParams(-1, 1))
         }
