@@ -231,3 +231,110 @@ k.step(["door", "window"], [{"tab": "door", "hinge": [-6, 14, 27.5], "axis": [0,
 k.motion(type="spin", parts=["lamp"], pivot=[0, 0, 0], axis=[0, 1, 0], speed=72)
 k.motion(type="spin", parts=["vane"], pivot=[0, 0, 0], axis=[0, 1, 0], speed=12)
 k.write()
+
+# ------------------------------------------------------------------ 4. Skylark, a vintage high-wing monoplane (27 parts)
+# built like a real flying-model airframe: two side panels held apart by slotted formers; a wing of eight ribs slotted
+# across a main spar, a leading-edge dowel threaded through every rib nose and a trailing-edge strip the rib tails tab into;
+# a tailplane that slides through both sides with the fin tabbed into it; one folded undercarriage sheet; wheels and
+# propeller on pins (the only metal fasteners: things that turn).
+k = Kit("skylark", "Skylark", "Alondra", "flight", 71)
+def top(x): return 54 + (x - 60) * 0.025
+def bot(x): return 26 + (60 - x) * 14 / 160
+FORMERS = [("firewall", 58), ("f2", 35), ("f3", 0), ("f4", -30), ("tailpost", -60)]
+SPAR_X = 20; RIBS = [-100, -72, -44, -16, 16, 44, 72, 100]
+# sides (twins)
+sp = [[-100, bot(-100)], [32, round(bot(32), 3)], [32, round(bot(35) - 1.5, 3)], [38, round(bot(35) - 1.5, 3)], [38, round(bot(38), 3)], [60, bot(60)], [60, top(60)],
+      [SPAR_X + 0.85, round(top(SPAR_X + 0.85), 3)], [SPAR_X + 0.85, round(top(SPAR_X) - 3, 3)], [SPAR_X - 0.85, round(top(SPAR_X) - 3, 3)], [SPAR_X - 0.85, round(top(SPAR_X - 0.85), 3)],
+      [-100, top(-100)]]
+side_cuts = [rect(1.7, 6.3, x, (top(x) + bot(x)) / 2) for _, x in FORMERS] + [rect(28.3, 1.2, -83, 44)] + \
+            [circ(3, x, (top(x) + bot(x)) / 2) for x in (47, 17, -15, -45)]
+k.shape("side", type="sheet", bevel=0.25, outline={"points": [[round(a, 3), round(b, 3)] for a, b in sp]}, cutouts=side_cuts)
+for name, x in FORMERS:
+    b, t_ = bot(x), top(x); m = (b + t_) / 2; h = 11.25
+    pts = [[-h, b], [h, b], [h, m - 3], [h + 1.5, m - 3], [h + 1.5, m + 3], [h, m + 3], [h, t_], [-h, t_], [-h, m + 3], [-h - 1.5, m + 3], [-h - 1.5, m - 3], [-h, m - 3]]
+    if name == "tailpost": pts = [[-h, b], [-2, b], [-2, 0.6], [2, 0.6], [2, b]] + pts[1:]
+    cuts = [circ(3.025, 0, m)] if name == "firewall" else [circ(min((t_ - b) / 2 - 3.5, 7), 0, m)]
+    k.shape(name, type="sheet", bevel=0.25, outline={"points": [[round(a, 3), round(c, 3)] for a, c in pts]}, cutouts=cuts)
+# spar
+spar = [[-115, 50], [-12.85, 50], [-12.85, 53], [-11.15, 53], [-11.15, 50], [11.15, 50], [11.15, 53], [12.85, 53], [12.85, 50], [115, 50], [115, 57]]
+for z in sorted(RIBS, reverse=True): spar += [[z + 0.6, 57], [z + 0.6, 53.5], [z - 0.6, 53.5], [z - 0.6, 57]]
+spar += [[-115, 57]]
+k.shape("spar", type="sheet", bevel=0.2, outline={"points": spar}, cutouts=[rect(10, 2.2, x, 54.6, 1) for x in (-86, -58, -30, 30, 58, 86)])
+# rib: thick, flat-bottomed airfoil, chord 50 (LE x=35, TE x=-15)
+def yt(u): return 45 * (0.2969 * math.sqrt(max(u, 0)) - 0.126 * u - 0.3516 * u * u + 0.2843 * u ** 3 - 0.1015 * u ** 4)
+def up(x): return 50.5 + 1.6 * yt((35 - x) / 50)
+def lo(x): return 50.5 - 0.4 * yt((35 - x) / 50)
+rib = [[-15, round(lo(-15), 3)], [-12, round(lo(-12), 3)], [-12, 48.5], [-9, 48.5], [-9, round(lo(-9), 3)]]
+for x in [-4, 2, 8, 14, 19.15]: rib.append([x, round(lo(x), 3)])
+rib += [[19.15, 53.5], [20.85, 53.5], [20.85, round(lo(20.85), 3)]]
+for x in [25, 29, 32, 34, 35]: rib.append([x, round(lo(x), 3)])
+for x in [34.6, 34, 33, 31, 28, 24, 19, 13, 7, 1, -5, -10, -13.5]: rib.append([x, round(up(x), 3)])
+k.shape("rib", type="sheet", bevel=0.15, outline={"points": rib}, cutouts=[circ(2.025, 32, 52), circ(2, 8, 52.5), circ(1.4, -3, 51.9)])
+k.shape("dowel", type="cyl", r=2, h=230, seg=24)
+k.shape("te", type="sheet", bevel=0.2, outline={"rect": [9, 230, 1, -10.5, 0]}, cutouts=[rect(3.3, 1.2, -10.5, -z) for z in RIBS])
+k.shape("stab", type="sheet", bevel=0.2, outline={"points": [[-97, -45], [-80, -45], [-69, -14], [-69, 14], [-80, 45], [-97, 45]]}, cutouts=[rect(10.3, 1.2, -87, 0)])
+k.shape("fin", type="sheet", bevel=0.2, outline={"points": [[-97, 0], [-92, 0], [-92, -1], [-82, -1], [-82, 0], [-75, 0], [-80, 14], [-88, 24], [-95, 26], [-97, 22]]}, cutouts=[circ(2.2, -89, 14)])
+gy = bot(35) - 0.75
+k.shape("gear", type="sheet", bevel=0.2, outline={"rect": [10, 65, 2]}, cutouts=[rect(6.3, 1.7, 0, 12), rect(6.3, 1.7, 0, -12)],
+        folds=[{"a": [-10, 14], "b": [10, 14], "angle": -70}, {"a": [10, -14], "b": [-10, -14], "angle": -70}])
+k.shape("wheel", type="cyl", r=11, h=5, seg=64, bevel=1.2)
+k.shape("engine", type="cyl", r=12, h=10, seg=9, bevel=0.6)
+k.shape("cowl", type="cyl", r=15, h=13, seg=64, inner=12.05, bevel=0.5)
+k.shape("prop", type="sheet", bevel=0.4, outline={"points": [[-3, -35], [3, -35], [5, -6], [6, 0], [5, 6], [3, 35], [-3, 35], [-5, 6], [-6, 0], [-5, -6]]})
+k.shape("spinner", type="dome", rx=7, ry=9, rz=7)
+ST = (0, 0, 0); YZ = (0, 90, 0); NOSE = (0, 0, -90)
+steel = {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}
+k.piece("sideL", "side panel", "panel lateral", "side", "polished steel", steel, (0, 0, -12), ST, thickness=1.5)
+k.piece("sideR", "side panel", "panel lateral", "side", "polished steel", steel, (0, 0, 12), ST, thickness=1.5)
+for name, x in FORMERS:
+    en, es = {"firewall": ("firewall", "cortafuegos"), "tailpost": ("tail post", "poste de cola")}.get(name, ("former", "cuaderna"))
+    k.piece(name, en, es, name, "brass", {"type": "brushed", "circular": True, "axis": [0, 0, 1], "pattern": "perlage"}, (x, 0, 0), YZ, thickness=1.5)
+k.piece("spar", "main spar", "larguero", "spar", "blackened steel", {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}, (SPAR_X, 0, 0), YZ, thickness=1.5)
+for i, z in enumerate(RIBS):
+    k.piece(f"rib{i+1}", "wing rib", "costilla", "rib", "polished steel", {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}, (0, 0, z), ST, thickness=1)
+k.piece("dowel", "leading edge", "borde de ataque", "dowel", "brass", {"type": "mirror"}, (32, 52, -115), (90, 0, 0))
+k.piece("te", "trailing edge", "borde de salida", "te", "blackened steel", {"type": "brushed", "dir": [0, 1, 0], "axis": [0, 0, 1]}, (0, 49.25, 0), FLAT, thickness=1.5)
+k.piece("stab", "tailplane", "estabilizador", "stab", "rose copper", {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}, (0, 44, 0), FLAT, thickness=1)
+k.piece("fin", "fin", "deriva", "fin", "rose copper", {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}, (0, 44.5, 0), ST, thickness=1)
+k.piece("gear", "undercarriage", "tren de aterrizaje", "gear", "blued steel", {"type": "mirror"}, (35, gy, 0), FLAT, thickness=1.5)
+k.piece("wheelL", "wheel", "rueda", "wheel", "gunmetal", {"type": "satin"}, (35, 11.94, -26), (90, 0, 0))
+k.piece("wheelR", "wheel", "rueda", "wheel", "gunmetal", {"type": "satin"}, (35, 11.94, 21), (90, 0, 0))
+k.piece("engine", "engine", "motor", "engine", "gunmetal", {"type": "brushed", "circular": True, "axis": UP, "pattern": "sunburst"}, (59, 40, 0), NOSE)
+k.piece("cowl", "cowling", "capó", "cowl", "brass", {"type": "mirror"}, (60, 40, 0), NOSE)
+k.piece("prop", "propeller", "hélice", "prop", "rose copper", {"type": "mirror"}, (74, 40, 0), YZ, thickness=2)
+k.piece("spinner", "spinner", "cono de hélice", "spinner", "brass", {"type": "mirror"}, (75, 40, 0), NOSE)
+# features
+for s_, zs in (("L", -12), ("R", 12)):
+    for name, x in FORMERS:
+        m = (top(x) + bot(x)) / 2
+        k.feat("side" + s_, name, "slot", (x, m, zs), len=6.3, w=1.7)
+        k.feat(name, "t" + s_, "tab", (x, m, zs), w=6, t=1.5)
+    k.feat("side" + s_, "g", "tab", (35, bot(35) - 0.75, zs), w=6, t=1.5); k.feat("gear", "s" + s_, "slot", (35, gy, zs), len=6.3, w=1.7)
+    k.feat("side" + s_, "n", "notch", (SPAR_X, top(SPAR_X) - 1.5, zs), w=1.7); k.feat("spar", "n" + s_, "notch", (SPAR_X, 51.5, zs), w=1.7)
+    k.feat("side" + s_, "ts", "slot", (-83, 44, zs), len=28.3, w=1.2); k.feat("stab", "t" + s_, "tab", (-83, 44, zs), w=28, t=1)
+for i, z in enumerate(RIBS):
+    k.feat(f"rib{i+1}", "n", "notch", (SPAR_X, 51.7, z), w=1.7); k.feat("spar", f"r{i+1}", "notch", (SPAR_X, 55.2, z), w=1.2)
+    k.feat(f"rib{i+1}", "le", "socket", (32, 52, z), d=4.05); k.feat("dowel", f"p{i+1}", "peg", (32, 52, z), d=4)
+    k.feat(f"rib{i+1}", "tail", "tab", (-10.5, 49.2, z), w=3, t=1); k.feat("te", f"s{i+1}", "slot", (-10.5, 49.25, z), len=3.3, w=1.2)
+k.feat("fin", "tab", "tab", (-87, 44, 0), w=10, t=1); k.feat("stab", "fs", "slot", (-87, 44, 0), len=10.3, w=1.2)
+k.feat("engine", "peg", "peg", (58.75, 40, 0), d=6); k.feat("firewall", "socket", "socket", (58.75, 40, 0), d=6.05)
+k.feat("engine", "rim", "peg", (65, 40, 0), d=24); k.feat("cowl", "bore", "socket", (65, 40, 0), d=24.1)
+k.feat("prop", "boss", "peg", (75, 40, 0), d=5); k.feat("spinner", "socket", "socket", (75, 40, 0), d=5.05)
+k.hole("wheelL", "c", (35, 11.94, -26), [0, 0, -1], "pin1.5"); k.hole("gear", "aL", (35, 11.94, -19.64), [0, 0, -1], "pin1.5")
+k.hole("wheelR", "c", (35, 11.94, 26), FRONT, "pin1.5"); k.hole("gear", "aR", (35, 11.94, 19.64), FRONT, "pin1.5")
+k.hole("prop", "c", (75, 40, 0), [1, 0, 0], "pin1.5"); k.hole("engine", "c", (69, 40, 0), [1, 0, 0], "pin1.5")
+fn = [n for n, _ in FORMERS]
+k.step(["sideL"] + fn, [], [-35, 40], joints=[J("slot", f"{n}.tL", f"sideL.{n}") for n in fn])
+k.step(["sideR"], [], [35, 40], joints=[J("slot", f"{n}.tR", f"sideR.{n}") for n in fn])
+k.step(["gear"], [], [30, -10], joints=[J("slot", "sideL.g", "gear.sL"), J("slot", "sideR.g", "gear.sR")])
+k.step(["wheelL", "wheelR"], [screw("pin1.5x10-ISO2341", "wheelL.c", "gear.aL"), screw("pin1.5x10-ISO2341", "wheelR.c", "gear.aR")], [30, 10])
+k.step(["stab", "fin"], [push("stab", [0, 0, -70], J("slot", "stab.tL", "sideL.ts"))], [-40, 25], joints=[J("slot", "stab.tR", "sideR.ts"), J("slot", "fin.tab", "stab.fs")])
+k.step(["spar"], [], [25, 35], joints=[J("cross", "spar.nL", "sideL.n"), J("cross", "spar.nR", "sideR.n")])
+k.step([f"rib{i+1}" for i in range(8)], [], [25, 45], joints=[J("cross", f"rib{i+1}.n", f"spar.r{i+1}") for i in range(8)])
+k.step(["dowel", "te"], [push("dowel", [0, 0, 60], J("peg", "dowel.p1", "rib1.le"))], [30, 40],
+       joints=[J("peg", f"dowel.p{i+1}", f"rib{i+1}.le") for i in range(1, 8)] + [J("slot", f"rib{i+1}.tail", f"te.s{i+1}") for i in range(8)])
+k.step(["engine", "cowl"], [push("engine", [-8, 0, 0], J("peg", "engine.peg", "firewall.socket")), push("cowl", [-12, 0, 0], J("peg", "engine.rim", "cowl.bore"))], [40, 15])
+k.step(["prop", "spinner"], [screw("pin1.5x16-ISO2341", "prop.c", "engine.c"), push("spinner", [-8, 0, 0], J("peg", "prop.boss", "spinner.socket"))], [45, 10])
+k.motion(type="spin", parts=["prop", "spinner"], pivot=[0, 40, 0], axis=[1, 0, 0], speed=540)
+k.motion(type="spin", parts=["wheelL", "wheelR"], pivot=[35, 11.94, 0], axis=[0, 0, 1], speed=-90)
+k.write()

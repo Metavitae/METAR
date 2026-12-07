@@ -146,8 +146,8 @@ class KitActivity : Activity() {
     fun buzzTwice() {
         runCatching { getSystemService(Vibrator::class.java).vibrate(VibrationEffect.createWaveform(longArrayOf(0, 25, 90, 40), -1)) }
     }
-    fun saveRun(s: String) { Kits.prefs(this).edit().putString("run_$kitId", s).apply() }
-    fun savedRun(): String? = Kits.prefs(this).getString("run_$kitId", null)
+    fun saveRun(s: String) { Kits.prefs(this).edit().putString(Kits.runKey(this, kitId), s).apply() }
+    fun savedRun(): String? = Kits.prefs(this).getString(Kits.runKey(this, kitId), null)
 
     /** the calm card in the middle: words, an optional photo, up to two buttons */
     fun message(text: String?, photo: Bitmap? = null, vararg buttons: Pair<String, () -> Unit>) = runOnUiThread {

@@ -55,7 +55,7 @@ class MainActivity : Activity() {
         col.addView(Look.rule(this), LinearLayout.LayoutParams(-1, 1))
         Kits.ORDER.forEachIndexed { i, id ->
             val bp = Kits.get(this, id)
-            val run = KitRun(bp); prefs.getString("run_$id", null)?.let { run.load(it) }
+            val run = KitRun(bp); prefs.getString(Kits.runKey(this, id), null)?.let { run.load(it) }
             val started = run.stepIndex > 0 || run.placed.isNotEmpty()
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(6f), dp(22f), dp(6f), dp(22f))
@@ -84,7 +84,7 @@ class MainActivity : Activity() {
     }
 
     private fun open(id: String, fresh: Boolean) {
-        if (fresh) Kits.prefs(this).edit().remove("run_$id").apply()
+        if (fresh) Kits.prefs(this).edit().remove(Kits.runKey(this, id)).apply()
         Diary.write(this, "kit chosen: $id" + if (fresh) " (from the start)" else "")
         startActivity(Intent(this, KitActivity::class.java).putExtra("kit", id))
     }

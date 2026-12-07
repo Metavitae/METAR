@@ -48,6 +48,6 @@ object Words {
     val noAr get() = t("METAR needs Google Play Services for AR on this phone.", "METAR necesita los Servicios de Google Play para RA en este teléfono.")
     val needCamera get() = t("METAR needs the camera to show your table.", "METAR necesita la cámara para mostrar tu mesa.")
     val family: Map<String, Pair<String, String>> = mapOf("real" to ("Machines" to "Máquinas"), "insects" to ("Insects" to "Insectos"),
-        "structures" to ("Structures" to "Estructuras"), "animals" to ("Animals" to "Animales"), "historical" to ("Historical" to "Históricos"))
+        "structures" to ("Structures" to "Estructuras"), "animals" to ("Animals" to "Animales"), "historical" to ("Historical" to "Históricos"), "flight" to ("Flight" to "Aviación"))
     fun familyOf(k: String) = family[k]?.let { t(it.first, it.second) } ?: k
 }
