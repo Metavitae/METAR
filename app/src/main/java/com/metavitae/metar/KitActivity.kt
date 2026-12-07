@@ -47,13 +47,13 @@ class KitActivity : Activity() {
         manual = ImageView(this).apply {
             background = Look.rounded(this@KitActivity, Look.PAPER, 14f)
             setPadding(dp(4f), dp(4f), dp(4f), dp(4f)); scaleType = ImageView.ScaleType.FIT_CENTER
-            elevation = dp(6f); visibility = View.GONE
+            elevation = Look.dp(this@KitActivity, 6f); visibility = View.GONE
             setOnClickListener { manualBig = !manualBig; placeManual(); diary("manual card " + if (manualBig) "enlarged" else "made small") }
         }
         card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             background = Look.rounded(this@KitActivity, Look.CARD, 20f, Color.argb(120, 222, 190, 120))
-            setPadding(dp(20f), dp(18f), dp(20f), dp(18f)); elevation = dp(8f); visibility = View.GONE
+            setPadding(dp(20f), dp(18f), dp(20f), dp(18f)); elevation = Look.dp(this@KitActivity, 8f); visibility = View.GONE
         }
         shutter = View(this).apply {
             background = Look.rounded(this@KitActivity, Color.argb(60, 240, 232, 214), 40f, Look.BRASS).also { it.setStroke(dp(4f), Look.BRASS) }
