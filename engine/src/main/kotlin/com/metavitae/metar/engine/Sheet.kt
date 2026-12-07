@@ -126,9 +126,8 @@ object Sheet {
         for ((fi, f) in folds.withIndex()) {
             val next = ArrayList<Pair<List<FloatArray>, Int>>()
             for ((poly, owner) in regions) {
-                val left = clip(poly, f.a, f.b, true); val right = clip(poly, f.a, f.b, false)
-                if (left.size >= 3) next += left to fi
-                if (right.size >= 3) next += right to owner
+                for (piece in pieces(poly, f.a, f.b, true)) next += piece to fi
+                for (piece in pieces(poly, f.a, f.b, false)) next += piece to owner
             }
             regions = next
         }
@@ -168,6 +167,59 @@ object Sheet {
             }
         }
         return out
+    }
+    /**
+     * The part of a polygon on one side of a line, as separate pieces: a line across three leg strips leaves three
+     * strips, not one shape glued along the line (plain clipping would bridge them).
+     */
+    fun pieces(poly: List<FloatArray>, a: FloatArray, b: FloatArray, left: Boolean): List<List<FloatArray>> {
+        val eps = 1e-4f
+        fun sd(p: FloatArray) = side(p, a, b).let { if (left) it else -it }
+        val n = poly.size
+        var crossings = 0
+        for (i in 0 until n) { val s1 = sd(poly[i]); val s2 = sd(poly[(i + 1) % n]); if ((s1 > eps && s2 < -eps) || (s1 < -eps && s2 > eps)) crossings++ }
+        if (crossings <= 2) return listOf(clean(clip(poly, a, b, left))).filter { it.size >= 3 }
+        // walk the outline with the crossing points inserted; pair crossings along the line; jump across each pair
+        val dx = b[0] - a[0]; val dy = b[1] - a[1]
+        class V(val p: FloatArray, val cross: Boolean) { var partner = -1 }
+        val vs = ArrayList<V>()
+        for (i in 0 until n) {
+            val p = poly[i]; val q = poly[(i + 1) % n]; val sp = sd(p); val sq = sd(q)
+            vs += V(p, false)
+            if ((sp > eps && sq < -eps) || (sp < -eps && sq > eps)) { val t = sp / (sp - sq); vs += V(floatArrayOf(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t), true) }
+        }
+        val crossIdx = vs.indices.filter { vs[it].cross }.sortedBy { vs[it].p[0] * dx + vs[it].p[1] * dy }
+        for (k in 0 until crossIdx.size - 1 step 2) { vs[crossIdx[k]].partner = crossIdx[k + 1]; vs[crossIdx[k + 1]].partner = crossIdx[k] }
+        val used = BooleanArray(vs.size); val out = ArrayList<List<FloatArray>>()
+        for (start in vs.indices) {
+            if (used[start] || vs[start].cross || sd(vs[start].p) <= eps) continue
+            val piece = ArrayList<FloatArray>(); var i = start; var guard = 0
+            while (guard++ < vs.size * 2) {
+                if (used[i] && i == start) break
+                used[i] = true; piece += vs[i].p
+                val nx = (i + 1) % vs.size
+                if (vs[nx].cross) { used[nx] = true; piece += vs[nx].p; val pt = vs[nx].partner; if (pt < 0) break; used[pt] = true; piece += vs[pt].p; i = (pt + 1) % vs.size }
+                else i = nx
+                if (i == start) break
+            }
+            val c = clean(piece); if (c.size >= 3) out += c
+        }
+        return out
+    }
+    /** drop repeated and in-line points (clipping at a corner makes them; they confuse triangulation) */
+    private fun clean(p: List<FloatArray>): List<FloatArray> {
+        val o = ArrayList<FloatArray>()
+        for (q in p) if (o.isEmpty() || abs(o.last()[0] - q[0]) + abs(o.last()[1] - q[1]) > 1e-4f) o += q
+        while (o.size > 1 && abs(o.first()[0] - o.last()[0]) + abs(o.first()[1] - o.last()[1]) <= 1e-4f) o.removeAt(o.size - 1)
+        var changed = true
+        while (changed && o.size > 3) {
+            changed = false
+            for (i in o.indices) {
+                val p0 = o[(i + o.size - 1) % o.size]; val p1 = o[i]; val p2 = o[(i + 1) % o.size]
+                if (abs((p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0])) < 1e-5f) { o.removeAt(i); changed = true; break }
+            }
+        }
+        return o
     }
     private fun inside(p: FloatArray, poly: List<FloatArray>): Boolean {
         var c = false; var j = poly.size - 1
