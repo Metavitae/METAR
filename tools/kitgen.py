@@ -447,7 +447,7 @@ for i, (x, z) in enumerate(tail_sock):
     k.piece(pid, "tail feather", "pluma de cola", "tailfeather", "polished steel" if i % 2 else "rose copper", {"type": "brushed", "dir": [1, 0, 0], "axis": [0, 0, 1]}, (x, CY + 1.25 + 0.05 * i, z), (-90, yaw, 0), thickness=0.8)
     k.feat(pid, "peg", "peg", (x, CY + 1, z), d=1.5); k.feat("tailplate", f"s{i+1}", "socket", (x, CY, z), d=1.55)
 # neck and head
-k.shape("neck", type="box", w=14, h=10, d=12)
+k.shape("neck", type="box", w=12, h=10, d=9)
 k.shape("collar", type="cyl", r=7, h=4, seg=48, bevel=0.5)
 hp = [[-6, 0], [6, 0], [12, 3], [16, 6], [19, 5], [21, 2], [20, -2], [18, -1], [17, 2], [13, 2], [12, 4], [8, 8], [2, 10], [-4, 9], [-8, 5]]
 k.shape("headside", type="sheet", bevel=0.3, outline={"points": hp}, cutouts=[circ(1.4, 7, 6)])
@@ -493,7 +493,7 @@ k.shape("rail", type="sheet", bevel=0.2, outline={"rect": [10, 126, 1, 0, 0]},
         cutouts=[rect(3.3, 1.2, 0.5, -(z - 88)) for z in RIBZ] + [circ(0.775, -3, -(z - 88)) for z in FEAZ])
 k.shape("covert", type="sheet", bevel=0.2, outline={"points": [[6, 0], [3, 5], [-10, 6], [-16, 0], [-10, -6], [3, -5]]})
 k.shape("scapular", type="sheet", bevel=0.2, outline={"points": [[4, 0], [2, 3], [-16, 3.2], [-20, 0], [-16, -3.2], [2, -3]]})
-def feather_shape(L): return {"type": "sheet", "bevel": 0.2, "outline": {"points": [[3, 0], [1, 4.5], [-L * 0.6, 5.5], [-L * 0.9, 3.5], [-L, 0], [-L * 0.9, -3.5], [-L * 0.6, -5.5], [1, -4.5]]}, "cutouts": [circ(0.5, -L * 0.75, 0)]}
+def feather_shape(L): return {"type": "sheet", "bevel": 0.2, "outline": {"points": [[3, 0], [1, 4.5], [-L * 0.35, 7.5], [-L * 0.75, 7.0], [-L, 2.5], [-L * 0.97, -1.5], [-L * 0.7, -6.5], [-L * 0.3, -6.5], [1, -4.5]]}, "cutouts": [circ(0.5, -L * 0.75, 0)]}
 FL = [34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56]
 for i, L in enumerate(FL): k.d["shapes"][f"feather{i+1}"] = feather_shape(L)
 wing_parts = {"L": [], "R": []}
