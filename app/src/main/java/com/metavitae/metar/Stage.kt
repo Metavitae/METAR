@@ -219,7 +219,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
             Phase.PLANE -> a.message(Words.plane)
             Phase.SIZE -> phaseCard()
             Phase.BUILD -> { phaseCard(); layoutTable(); a.showManual(ManualArt.page(bp, run.stepIndex, Words.lang)) }
-            Phase.DONE -> { phaseCard(); a.showManual(null) }
+            Phase.DONE -> { phaseCard(); a.showManual(null); doneAt = SystemClock.uptimeMillis() }
         }
         controls()
     }
@@ -538,7 +538,10 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         Matrix.multiplyMM(vp, 0, pr, 0, v, 0)
         Matrix.invertM(tmp, 0, v, 0); eye[0] = tmp[12]; eye[1] = tmp[13]; eye[2] = tmp[14]
         val sc = size / 1000f
-        Matrix.multiplyMM(modelM, 0, tableM, 0, Mat4.scale(sc), 0)
+        // the finish moment: the model makes one slow, eased turn on the table
+        val doneK = if (phase == Phase.DONE && doneAt > 0L) ((now - doneAt) / 6000f).coerceIn(0f, 1f) else 1f
+        val turn = if (doneK < 1f) 360f * (doneK * doneK * (3f - 2f * doneK)) else 0f
+        Matrix.multiplyMM(modelM, 0, tableM, 0, Mat4.mul(Mat4.rotate(turn, 0f, 1f, 0f), Mat4.scale(sc)), 0)
 
         if (phase == Phase.BUILD && !lostShown) { handleTouches(); hands(now, dt) } else drainTaps()
         if (phase == Phase.DONE && motionOn) motionT += dt
@@ -666,7 +669,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
                 val finished = run.stepIndex + 1
                 run.advance(); a.saveRun(run.save()); a.buzzTwice()
                 a.diary("step $finished of ${bp.steps.size} complete")
-                if (run.done) { a.diary("kit ${bp.id} finished"); enter(Phase.DONE) }
+                if (run.done) { a.diary("kit ${bp.id} finished"); a.buzzTwice(); enter(Phase.DONE) }
                 else { layoutTable(); a.showManual(ManualArt.page(bp, run.stepIndex, Words.lang)); a.diary("now step ${run.stepIndex + 1}: ${run.loose().joinToString()}") }
             }
         } else stepDoneAt = 0L
@@ -785,6 +788,11 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         if (built || phase == Phase.SIZE) shadow(0f, 0f, footR * 1.05f, 0.30f)
         // 0.1.2 (founder test 12-07: the base never found its place): a hairline ring shows where the model stands
         if (phase == Phase.BUILD) shadow(0f, 0f, footR * 1.1f, if (run.placed.isEmpty()) 0.85f else 0.35f, ring = true)
+        // ...and on finishing, two brass ripples spread out from it
+        if (phase == Phase.DONE && doneAt > 0L) {
+            val t = (SystemClock.uptimeMillis() - doneAt) / 1000f
+            for (k0 in floatArrayOf(0f, 0.55f)) { val k = ((t - k0) / 2.2f); if (k in 0f..1f) shadow(0f, 0f, footR * (1.1f + 0.9f * k), 0.9f * (1f - k) * (1f - k), ring = true) }
+        }
         for (it in items) { val c = it.centre(); shadow(c[0], c[2], 22f, 0.22f * (1f - min(1f, max(0f, it.pos[1]) / 60f))) }
         GLES20.glDepthMask(true); GLES20.glDisable(GLES20.GL_BLEND)
 
@@ -832,6 +840,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         }
     }
     private var glowNow = false
+    private var doneAt = 0L
     /** this part still has a tab to fold in the current step (all parts in): it pulses so the player knows to press it */
     private fun openTab(id: String): Boolean {
         val st = run.step ?: return false
