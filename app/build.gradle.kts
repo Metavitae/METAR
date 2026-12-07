@@ -10,8 +10,8 @@ android {
         applicationId = "com.metavitae.metar"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "0.4.4"
+        versionCode = 13
+        versionName = "0.4.5"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     // Test-only key (not a release key) kept in the repo so every build installs over the last one.

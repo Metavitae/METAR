@@ -52,7 +52,7 @@ class MainActivity : Activity() {
 
     private fun showShelf() {
         val col = page()
-        col.addView(logo())
+        col.addView(logo(), LinearLayout.LayoutParams(-1, -2).apply { topMargin = -dp(28f); bottomMargin = -dp(36f) })
         col.addView(Look.text(this, Words.kits.uppercase(), 12f, Look.BRASS_DIM).apply { letterSpacing = 0.35f; setPadding(dp(6f), dp(8f), 0, dp(10f)) })
         val prefs = Kits.prefs(this)
         col.addView(Look.rule(this), LinearLayout.LayoutParams(-1, 1))
@@ -76,7 +76,8 @@ class MainActivity : Activity() {
             row.addView(Look.text(this, "${i + 1}", 13f, Look.BRASS_DIM).apply { letterSpacing = 0.2f })
             row.addView(Look.text(this, bp.name.of(Words.lang), 26f, Look.PAPER, serif = true))
             val status = when { run.done -> Words.built; started -> Words.resume + " · " + Words.stepOf(run.stepIndex + 1, bp.steps.size); else -> Words.start }
-            row.addView(Look.text(this, "${Words.familyOf(bp.family)}  ·  ${Words.parts(bp.partCount)}  ·  $status", 13f, Look.BRASS_DIM).apply { letterSpacing = 0.04f })
+            row.addView(Look.text(this, "${Words.familyOf(bp.family)}  ·  ${Words.parts(bp.partCount)}", 13f, Look.BRASS_DIM).apply { letterSpacing = 0.04f })
+            row.addView(Look.text(this, status, 14f, Look.BRASS).apply { letterSpacing = 0.06f; setPadding(0, dp(6f), 0, 0) })
             if (started || run.done) row.addView(Look.button(this, Words.again) { open(id, fresh = true) }.apply { textSize = 14f },
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12f) })
             col.addView(outer, LinearLayout.LayoutParams(-1, -2))
