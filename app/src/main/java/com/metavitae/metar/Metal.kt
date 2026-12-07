@@ -21,7 +21,7 @@ object Metal {
     fun base(material: String): FloatArray = when (material) {
         "brass" -> floatArrayOf(0.93f, 0.76f, 0.42f)
         "rose copper" -> floatArrayOf(0.95f, 0.63f, 0.52f)
-        "polished steel" -> floatArrayOf(0.89f, 0.90f, 0.92f)
+        "polished steel" -> floatArrayOf(0.74f, 0.76f, 0.80f)
         "blackened steel" -> floatArrayOf(0.12f, 0.12f, 0.13f)
         "gunmetal" -> floatArrayOf(0.33f, 0.34f, 0.36f)
         "blued steel" -> floatArrayOf(0.13f, 0.24f, 0.66f)

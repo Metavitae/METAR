@@ -36,8 +36,11 @@ object Words {
     val freeze get() = t("Freeze", "Congelar")
     val live get() = t("Live", "En vivo")
     val finished get() = t("Finished.", "Terminado.")
-    val switchOn get() = t("On", "Encendido")
-    val switchOff get() = t("Off", "Apagado")
+    val switchOn get() = t("Turn off", "Apagar")
+    val switchOff get() = t("Turn on", "Encender")
+    fun finishedKit(name: String, parts: Int, joints: Int, pins: Int) = t(
+        "$name is finished.\n$parts parts · $joints joints that hold by themselves · $pins ${if (pins == 1) "pin" else "pins"}.\nTurn it on.",
+        "$name está terminado.\n$parts piezas · $joints uniones que se sostienen solas · $pins ${if (pins == 1) "pasador" else "pasadores"}.\nEnciéndelo.")
     val place get() = t("Place", "Coloca")
     fun screws(n: Int) = t(if (n == 1) "Push the pin home: press and hold" else "Push $n pins home: press and hold each",
         if (n == 1) "Mete el pasador: mantén pulsado" else "Mete $n pasadores: mantén pulsado cada uno")

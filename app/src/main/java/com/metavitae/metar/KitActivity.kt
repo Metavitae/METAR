@@ -102,8 +102,8 @@ class KitActivity : Activity() {
         root.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { leftMargin = dp(22f); rightMargin = dp(22f); bottomMargin = dp(140f) })
         root.addView(shutter, FrameLayout.LayoutParams(dp(78f), dp(78f), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(44f) })
         root.addView(freeze, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(18f); bottomMargin = dp(28f) })
-        root.addView(restart, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { leftMargin = dp(14f); topMargin = dp(40f) })
-        root.addView(switch, FrameLayout.LayoutParams(dp(150f), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(40f) })
+        root.addView(restart, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { leftMargin = dp(12f); topMargin = dp(22f) })
+        root.addView(switch, FrameLayout.LayoutParams(dp(170f), -2, Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(18f); bottomMargin = dp(28f) })
         val scale = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(d: ScaleGestureDetector): Boolean { s.scaleBy(d.scaleFactor); return true }
             override fun onScaleEnd(d: ScaleGestureDetector) { s.scaleEnded() }
@@ -124,7 +124,7 @@ class KitActivity : Activity() {
     private fun placeManual() {
         val w = resources.displayMetrics.widthPixels
         val lp = if (manualBig) FrameLayout.LayoutParams(-1, (w * 0.92f).toInt(), Gravity.TOP).apply { setMargins(dp(10f), dp(18f), dp(10f), 0) }
-        else FrameLayout.LayoutParams((w * 0.62f).toInt(), (w * 0.62f * 0.72f).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(18f) }
+        else FrameLayout.LayoutParams((w * 0.56f).toInt(), (w * 0.56f * 0.72f).toInt(), Gravity.TOP or Gravity.END).apply { topMargin = dp(18f); rightMargin = dp(12f) }
         manual.layoutParams = lp
     }
 

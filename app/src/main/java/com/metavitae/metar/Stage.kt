@@ -76,6 +76,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
             uniform int uPattern; uniform vec3 uSecond; uniform float uMm; uniform float uGlow;
             vec3 studio(vec3 R){
                 vec3 e = mix(vec3(0.10, 0.09, 0.085), vec3(0.98, 0.95, 0.90), smoothstep(-0.3, 0.8, R.y));
+                e *= 1.0 - 0.6 * exp(-pow((R.y - 0.08) / 0.14, 2.0));
                 e += vec3(1.25, 1.18, 1.05) * smoothstep(0.86, 0.97, dot(R, normalize(vec3(0.15, 1.0, 0.25))));
                 e += vec3(0.65, 0.70, 0.80) * smoothstep(0.80, 0.95, dot(R, normalize(vec3(-0.75, 0.35, 0.55))));
                 e += vec3(0.08) * smoothstep(0.0, 0.2, R.y) * (0.5 + 0.5 * sin(R.x * 9.0));
@@ -227,7 +228,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
     private fun phaseCard() {
         when (phase) {
             Phase.SIZE -> a.message(Words.size, null, Words.startBuilding to { post { if (phase == Phase.SIZE) enter(if (run.done) Phase.DONE else Phase.BUILD) } })
-            Phase.DONE -> a.message(Words.finished)
+            Phase.DONE -> a.message(Words.finishedKit(bp.name.of(Words.lang), bp.pieces.size, bp.joints().size, bp.steps.sumOf { st -> st.fixes.count { it is Fix.Screw } }))
             else -> a.message(null)
         }
     }
