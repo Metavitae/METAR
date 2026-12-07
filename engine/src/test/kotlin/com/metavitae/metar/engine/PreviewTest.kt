@@ -23,7 +23,7 @@ class PreviewTest {
 
     @Test fun renderPreviews() {
         val out = File("build/previews").apply { mkdirs() }
-        for (id in listOf("windmill", "ladybug", "lighthouse", "skylark")) {
+        for (id in listOf("windmill", "ladybug", "lighthouse", "skylark", "eagle")) {
             val bp = Blueprint.parse(javaClass.classLoader.getResource("kits/$id.json")!!.readText(), hw)
             class Tri(val p: Array<FloatArray>, val c: FloatArray)
             val tris = ArrayList<Tri>()
