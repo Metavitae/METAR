@@ -86,7 +86,7 @@ class KitActivity : Activity() {
         }
         root.addView(glv, FrameLayout.LayoutParams(-1, -1))
         root.addView(manual); placeManual()
-        root.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { leftMargin = dp(22f); rightMargin = dp(22f) })
+        root.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { leftMargin = dp(22f); rightMargin = dp(22f); bottomMargin = dp(140f) })
         root.addView(shutter, FrameLayout.LayoutParams(dp(78f), dp(78f), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(44f) })
         root.addView(freeze, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(18f); bottomMargin = dp(28f) })
         root.addView(switch, FrameLayout.LayoutParams(dp(150f), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(40f) })

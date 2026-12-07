@@ -153,7 +153,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         phase = p
         a.diary("phase: $p" + if (p == Phase.BUILD) " (step ${run.stepIndex + 1} of ${bp.steps.size})" else "")
         when (p) {
-            Phase.PHOTO -> { a.message(Words.photo); a.showManual(null) }
+            Phase.PHOTO -> { tableSeen = false; a.message(Words.findTable); a.showManual(null) }
             Phase.SEEK -> a.message(Words.seeking)
             Phase.PLANE -> a.message(Words.plane)
             Phase.SIZE -> phaseCard()
@@ -171,7 +171,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         }
     }
     private fun controls() = a.controls(
-        shutterOn = phase == Phase.PHOTO,
+        shutterOn = phase == Phase.PHOTO && tableSeen,
         freezeOn = phase == Phase.SIZE || phase == Phase.BUILD || phase == Phase.DONE,
         frozen = frozen,
         switchOn = if (phase == Phase.DONE) motionOn else null)
@@ -310,8 +310,15 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
     }
 
     // ---------------------------------------------------------------- 1. the photo of the player's own spot
+    private var tableSeen = false
     private fun photoFrame(f: Frame) {
         drainTaps()
+        // the photo is allowed only once Google AR sees the table under the middle of the screen, so its size can be measured
+        val seen = f.camera.trackingState == TrackingState.TRACKING && f.hitTest(w / 2f, h / 2f).isNotEmpty()
+        if (seen != tableSeen) {
+            tableSeen = seen; a.diary(if (seen) "table seen under the middle of the screen: photo allowed" else "table not seen yet")
+            a.message(if (seen) Words.photo else Words.findTable); controls()
+        }
         if (photoWanted <= 0) return
         val img = try { f.acquireCameraImage() } catch (e: NotYetAvailableException) { photoWanted--; if (photoWanted == 0) failPhoto("camera picture not ready"); return }
         photoWanted = 0
@@ -330,13 +337,18 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         val ip = floatArrayOf(x0.toFloat(), ih / 2f, (x0 + side).toFloat(), ih / 2f); val vp2 = FloatArray(4)
         f.transformCoordinates2d(Coordinates2d.IMAGE_PIXELS, ip, Coordinates2d.VIEW, vp2)
         val h1 = f.hitTest(vp2[0], vp2[1]).firstOrNull(); val h2 = f.hitTest(vp2[2], vp2[3]).firstOrNull()
-        var widthM = 0f
+        var widthM = 0f; var how = "edges"
         if (h1 != null && h2 != null) {
             val p = h1.hitPose; val q = h2.hitPose
             widthM = sqrt((p.tx() - q.tx()).let { it * it } + (p.ty() - q.ty()).let { it * it } + (p.tz() - q.tz()).let { it * it })
         }
+        if (widthM !in 0.04f..1.5f) {
+            // fallback: distance to the middle of the spot × the photo's width in camera pixels ÷ the camera's focal length
+            val c = f.hitTest(w / 2f, h / 2f).firstOrNull()
+            if (c != null) { widthM = c.distance * side / f.camera.imageIntrinsics.focalLength[0]; how = "distance" }
+        }
         val known = widthM in 0.04f..1.5f
-        a.diary("photo taken: ${side}×${side} px from a ${iw}×${ih} camera picture; width on the table " + if (known) "%.2f m (measured)".format(widthM) else "unknown (Google AR will learn it)")
+        a.diary("photo taken: ${side}×${side} px from a ${iw}×${ih} camera picture; width on the table " + if (known) "%.2f m (measured by $how)".format(widthM) else "unknown (Google AR will learn it)")
         val s = session ?: return
         val db = AugmentedImageDatabase(s)
         try {

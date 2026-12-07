@@ -17,6 +17,7 @@ object Words {
 
     val photo get() = t("Point at a spot on your table with some pattern (a placemat, a book, wood grain) and take a photo. Your model will stand there.",
         "Apunta a un lugar de tu mesa con algo de dibujo (un mantel, un libro, la veta de la madera) y toma una foto. Tu modelo estará ahí.")
+    val findTable get() = t("Move the phone slowly over your table for a moment, so METAR can see it.", "Mueve el teléfono despacio sobre tu mesa un momento, para que METAR la vea.")
     val takePhoto get() = t("Take photo", "Tomar foto")
     val seeking get() = t("Hold steady. Finding your spot…", "Quieto un momento. Buscando tu lugar…")
     val tooPlain get() = t("That spot is too plain to hold on to. Try one with more pattern.", "Ese lugar es demasiado liso para fijarse. Prueba uno con más dibujo.")
