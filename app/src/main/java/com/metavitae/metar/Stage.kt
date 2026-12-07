@@ -570,7 +570,9 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
                 }
                 MOVE -> {
                     held?.let { moveHeld(x, y) }
-                    if (holdFix >= 0 && hypot(x - holdX, y - holdY) > w * 0.09f) { a.diary("let go of ${fixName(holdFix)} (finger slid off) at %.0f%%".format((fixProgress[holdFix] ?: 0f) * 100)); holdFix = -1 }
+                    // a pressed part moves under the finger, so pressing it home may drift further than a screw or tab
+                    val slideOK = (run.step?.fixes?.getOrNull(holdFix) as? Fix.Tab)?.slide != null
+                    if (holdFix >= 0 && hypot(x - holdX, y - holdY) > w * (if (slideOK) 0.35f else 0.09f)) { a.diary("let go of ${fixName(holdFix)} (finger slid off) at %.0f%%".format((fixProgress[holdFix] ?: 0f) * 100)); holdFix = -1 }
                 }
                 UP, CANCEL -> {
                     held?.let { if (it.state == 1) releaseHeld(it, x, y) }
@@ -669,7 +671,7 @@ class Stage(private val a: KitActivity, private val bp: Blueprint) : GLSurfaceVi
         } else stepDoneAt = 0L
     }
 
-    private fun fixName(i: Int): String = when (val f = run.step?.fixes?.getOrNull(i)) { is Fix.Screw -> "screw ${i + 1}"; is Fix.Tab -> (if (f.slide != null) "press on " else "tab on ") + f.part; else -> "fix $i" }
+    private fun fixName(i: Int): String = when (val f = run.step?.fixes?.getOrNull(i)) { is Fix.Screw -> (if (bp.hardware.items[f.fastener]?.type == "pin") "pin " else "screw ") + (i + 1); is Fix.Tab -> (if (f.slide != null) "press on " else "tab on ") + f.part; else -> "fix $i" }
 
     // ---------------------------------------------------------------- laying the step's parts on the table, in front of the model
     private fun layoutTable() {

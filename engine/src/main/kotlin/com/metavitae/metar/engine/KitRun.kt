@@ -30,9 +30,21 @@ class KitRun(val bp: Blueprint) {
         placed += spot; return true
     }
     /** fixes can be done once all the step's parts are in */
-    fun openFixes(): List<Int> = if (!allIn()) emptyList() else step?.fixes?.indices?.filter { it !in fixed } ?: emptyList()
+    fun openFixes(): List<Int> {
+        val st = step ?: return emptyList()
+        if (!allIn()) return emptyList()
+        // real order: a fix waits while an earlier open fix of this step holds one of this step's own parts
+        // (the engine goes into the firewall before the cowling goes over it; the propeller is pinned before its spinner)
+        val mine = st.place.map { it.part }.toSet()
+        fun parts(f: Fix): Set<String> = when (f) {
+            is Fix.Screw -> f.holes.map { it.substringBefore(".") }.toSet()
+            is Fix.Tab -> setOf(f.part) + (f.joint?.let { setOf(it.a.substringBefore("."), it.b.substringBefore(".")) } ?: emptySet())
+        }.intersect(mine)
+        val open = st.fixes.indices.filter { it !in fixed }
+        return open.filter { i -> open.none { j -> j < i && parts(st.fixes[j]).intersect(parts(st.fixes[i])).isNotEmpty() } }
+    }
     fun fix(i: Int): Boolean { if (i !in openFixes()) return false; fixed += i; return true }
-    fun stepComplete() = step != null && allIn() && openFixes().isEmpty()
+    fun stepComplete() = step != null && allIn() && step!!.fixes.indices.all { it in fixed }
     /** move on when the step is complete; true if it moved */
     fun advance(): Boolean { if (!stepComplete()) return false; stepIndex++; fixed.clear(); return true }
 

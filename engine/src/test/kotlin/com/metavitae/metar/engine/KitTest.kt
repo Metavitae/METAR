@@ -55,7 +55,7 @@ class KitTest {
             while (!run.done && guard++ < 100) {
                 assertTrue(run.openFixes().isEmpty() || run.allIn())
                 for (part in run.loose()) assertTrue(run.place(run.spotsFor(part).first().part))
-                for (f in run.openFixes()) assertTrue(run.fix(f))
+                while (run.openFixes().isNotEmpty()) for (f in run.openFixes()) assertTrue(run.fix(f))
                 assertTrue(run.advance())
             }
             assertTrue(run.done)
@@ -65,7 +65,7 @@ class KitTest {
 
     @Test fun twinPartsFitEachOthersSpots() {
         val run = KitRun(kit("windmill"))
-        repeat(4) { for (p in run.loose()) run.place(run.spotsFor(p).first().part); for (f in run.openFixes()) run.fix(f); run.advance() }
+        repeat(4) { for (p in run.loose()) run.place(run.spotsFor(p).first().part); while (run.openFixes().isNotEmpty()) for (f in run.openFixes()) run.fix(f); run.advance() }
         assertEquals(4, run.spotsFor("sail3").size)
         assertTrue(run.place("sail1"))
         assertEquals(3, run.spotsFor("sail3").size)
@@ -131,5 +131,13 @@ class KitTest {
         val tight = Blueprint.parse(javaClass.classLoader.getResource("kits/windmill.json")!!.readText().replace("\"len\": 6.3", "\"len\": 5.9"), hw)
         assertTrue(tight.check().any { "slot" in it })
         for (id in ids) println("$id joints: " + kit(id).joints().groupingBy { it.second.kind }.eachCount())
+    }
+
+    @Test fun partsGoTogetherInRealOrder() {
+        val bp = kit("skylark"); val run = KitRun(bp)
+        while (run.step?.place?.any { it.part == "engine" } != true) { for (p in run.loose()) run.place(run.spotsFor(p).first().part); while (run.openFixes().isNotEmpty()) for (f in run.openFixes()) run.fix(f); run.advance() }
+        for (p in run.loose()) run.place(run.spotsFor(p).first().part)
+        assertEquals(listOf(0), run.openFixes())      // the engine first; the cowling waits
+        run.fix(0); assertEquals(listOf(1), run.openFixes())
     }
 }
