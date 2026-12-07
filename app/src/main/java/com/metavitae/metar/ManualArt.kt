@@ -129,6 +129,60 @@ object ManualArt {
         return bmp
     }
 
+    /** the finished model, in its metals, on a clear background: the picture beside each kit on the shelf */
+    fun portrait(bp: Blueprint, W: Int, H: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val yaw = Math.toRadians(32.0); val pitch = Math.toRadians(20.0)
+        val d = floatArrayOf((sin(yaw) * cos(pitch)).toFloat(), sin(pitch).toFloat(), (cos(yaw) * cos(pitch)).toFloat())
+        val r = norm(floatArrayOf(d[2], 0f, -d[0])); val u = cross(d, r)
+        val L = norm(floatArrayOf(-0.35f, 0.9f, 0.55f))
+        val tris = ArrayList<Tri>()
+        var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+        for (pc in bp.pieces) {
+            val m = Mat4.placed(bp.placementOf.getValue(pc.id), bp.tabs[pc.id], 1f)
+            val mesh = Shapes.build(pc.shape, pc.thickness); val base = Metal.of(pc).colour
+            var i = 0
+            while (i + 17 < mesh.size) {
+                val xs = FloatArray(3); val ys = FloatArray(3); var dep = 0f; var nx = 0f; var ny = 0f; var nz = 0f
+                for (k in 0 until 3) {
+                    val o = i + k * 6
+                    val p = Mat4.point(m, mesh[o], mesh[o + 1], mesh[o + 2])
+                    xs[k] = p[0] * r[0] + p[1] * r[1] + p[2] * r[2]; ys[k] = p[0] * u[0] + p[1] * u[1] + p[2] * u[2]
+                    dep += p[0] * d[0] + p[1] * d[1] + p[2] * d[2]
+                    minX = min(minX, xs[k]); maxX = max(maxX, xs[k]); minY = min(minY, ys[k]); maxY = max(maxY, ys[k])
+                    nx += m[0] * mesh[o + 3] + m[4] * mesh[o + 4] + m[8] * mesh[o + 5]
+                    ny += m[1] * mesh[o + 3] + m[5] * mesh[o + 4] + m[9] * mesh[o + 5]
+                    nz += m[2] * mesh[o + 3] + m[6] * mesh[o + 4] + m[10] * mesh[o + 5]
+                }
+                i += 18
+                val n = norm(floatArrayOf(nx, ny, nz))
+                if (n[0] * d[0] + n[1] * d[1] + n[2] * d[2] < 0f) continue
+                // soft studio light plus a bright rim where the surface turns away: reads as polished metal
+                val lam = max(0f, n[0] * L[0] + n[1] * L[1] + n[2] * L[2])
+                val rim = (1f - (n[0] * d[0] + n[1] * d[1] + n[2] * d[2])).let { it * it * it }
+                val lit = 0.32f + 0.78f * lam
+                fun ch(v: Float) = ((v * lit + 0.35f * rim) * 255).toInt().coerceIn(0, 255)
+                tris += Tri(xs, ys, dep / 3f, Color.rgb(ch(base[0]), ch(base[1]), ch(base[2])))
+            }
+        }
+        val pad = 0.08f * W
+        val sc = min((W - 2 * pad) / (maxX - minX), (H - 2 * pad) / (maxY - minY))
+        val ox = W / 2f - (minX + maxX) / 2f * sc; val oy = H / 2f + (minY + maxY) / 2f * sc
+        // a soft shadow ellipse under the model
+        val sh = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = android.graphics.RadialGradient(W / 2f, oy - minY * sc, W * 0.4f, Color.argb(110, 0, 0, 0), Color.TRANSPARENT, android.graphics.Shader.TileMode.CLAMP) }
+        c.save(); c.scale(1f, 0.22f, W / 2f, oy - minY * sc); c.drawCircle(W / 2f, oy - minY * sc, W * 0.4f, sh); c.restore()
+        tris.sortBy { it.depth }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 0.8f; strokeJoin = Paint.Join.ROUND; style = Paint.Style.FILL_AND_STROKE }
+        val path = Path()
+        for (t in tris) {
+            path.reset()
+            path.moveTo(ox + t.xs[0] * sc, oy - t.ys[0] * sc); path.lineTo(ox + t.xs[1] * sc, oy - t.ys[1] * sc); path.lineTo(ox + t.xs[2] * sc, oy - t.ys[2] * sc); path.close()
+            paint.color = t.colour; c.drawPath(path, paint)
+        }
+        return bmp
+    }
+
     /** where a tab's free end ends up, for its arrow */
     private fun tipOf(bp: Blueprint, t: Fix.Tab): FloatArray {
         val pl = bp.placementOf.getValue(t.part)

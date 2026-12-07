@@ -12,6 +12,9 @@ import android.widget.ScrollView
 import com.metavitae.metar.engine.KitRun
 
 /** first open: English or Spanish. Then the kit shelf. */
+/** finished-model pictures, drawn once per app run */
+private val portraits = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
+
 class MainActivity : Activity() {
     private fun dp(v: Float) = Look.dp(this, v).toInt()
 
@@ -57,17 +60,26 @@ class MainActivity : Activity() {
             val bp = Kits.get(this, id)
             val run = KitRun(bp); prefs.getString(Kits.runKey(this, id), null)?.let { run.load(it) }
             val started = run.stepIndex > 0 || run.placed.isNotEmpty()
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(dp(6f), dp(22f), dp(6f), dp(22f))
+            val outer = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setOnClickListener { open(id, fresh = run.done) }
             }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6f), dp(22f), dp(6f), dp(22f)) }
+            val pic = ImageView(this).apply { alpha = 0f }
+            outer.addView(row, LinearLayout.LayoutParams(0, -2, 1f))
+            outer.addView(pic, LinearLayout.LayoutParams(dp(128f), dp(128f)))
+            portraits[id]?.let { pic.setImageBitmap(it); pic.alpha = 1f } ?: Thread {
+                val b = runCatching { ManualArt.portrait(bp, 384, 384) }.getOrNull() ?: return@Thread
+                portraits[id] = b
+                runOnUiThread { pic.setImageBitmap(b); pic.animate().alpha(1f).setDuration(420).start() }
+            }.start()
             row.addView(Look.text(this, "${i + 1}", 13f, Look.BRASS_DIM).apply { letterSpacing = 0.2f })
             row.addView(Look.text(this, bp.name.of(Words.lang), 26f, Look.PAPER, serif = true))
             val status = when { run.done -> Words.built; started -> Words.resume + " · " + Words.stepOf(run.stepIndex + 1, bp.steps.size); else -> Words.start }
             row.addView(Look.text(this, "${Words.familyOf(bp.family)}  ·  ${Words.parts(bp.partCount)}  ·  $status", 13f, Look.BRASS_DIM).apply { letterSpacing = 0.04f })
             if (started || run.done) row.addView(Look.button(this, Words.again) { open(id, fresh = true) }.apply { textSize = 14f },
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12f) })
-            col.addView(row, LinearLayout.LayoutParams(-1, -2))
+            col.addView(outer, LinearLayout.LayoutParams(-1, -2))
             col.addView(Look.rule(this), LinearLayout.LayoutParams(-1, 1))
         }
         col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
